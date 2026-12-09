@@ -31,6 +31,31 @@ judul `DW3 Online`, jadi bisa dijalankan dari mana saja.
 
 Tidak ada dependensi yang perlu dipasang — cukup PowerShell bawaan Windows.
 
+## Mode mancing (`start-farm-fish.cmd`)
+
+1. Jalan manual sampai berdiri di **tepi air / dermaga**, sampai ikon **kail**
+   (biru pucat bergaris putih, bergoyang di atas digimon) benar-benar muncul.
+   Kalau ikon itu belum ada, minigame tidak akan jalan dan bot tidak memaksa.
+2. Jalankan:
+   ```
+   start-farm-fish.cmd 120     :: 120 menit, default 60
+   ```
+3. Bot **menahan posisi** di titik itu (tidak mengembara; hanya geser `W`/`S`
+   150 ms tiap 8 detik supaya sesi tidak idle) lalu memantau ikon kail:
+   - ikon kail terlihat → `Space` (lempar kail)
+   - bar **"Lemparkan"** muncul → `Space` **hanya** saat kursor putih berada di
+     **zona hijau**, dan harus dua frame berturut-turut karena gambar tertinggal
+     1–2 frame dari kenyataan
+   - pertarungan hasil pancingan diselesaikan seperti mode farm biasa
+   - satu lemparan = satu tekanan (jeda 2,5 detik) supaya tidak menekan dua kali
+     dan membuka ulang minigame
+4. Ringkasan menampilkan `fish_casts` (lemparan) dan `fish_reels` (tekanan).
+
+Deteksi ikon kail memakai bentuk, bukan posisi: kail dicari di seluruh area
+permainan sebagai gumpalan biru-pucat/putih seukuran ikon (≈63×81 px pada lebar
+1300) yang berisi aksen biru menyala. Sprite digimon biru berukuran jauh lebih
+kecil dan tidak punya aksen itu, jadi tidak salah dikenali.
+
 ## Ukuran jendela (tidak dipatok 1300x815)
 
 Bot mengukur sendiri jendela game setiap kali mengambil gambar:
@@ -56,10 +81,14 @@ area gambar; judul peta dan panel dialog dari lebar/tepi.
   mengirim tombol selama buta.
 - Jangan menekan tombol saat bot jalan. Input keyboard asli akan bercampur
   dengan input bot.
+- **Jalankan hanya satu bot.** Dua bot sekaligus sama-sama mengirim `X`/`Right`/
+  `Z`, jadi slot perintah meleset ke Tukar/Kabur dan digimon berganti-ganti tanpa
+  kendali. Tutup dulu jendela bot lama.
 
 ## Yang dilakukan bot
 
 - **Field** (bar perintah tidak ada): jalan bergantian `W-D-S-A` 700 ms.
+  Di mode mancing: tahan posisi dan pantau ikon kail.
 - **Battle** (bar perintah ada): tiap giliran HP/DS dibaca dulu, baru memilih
   aksi:
   - HP di bawah batas aman → basic saja (biar selamat tanpa DS)
@@ -74,6 +103,10 @@ area gambar; judul peta dan panel dialog dari lebar/tepi.
 - **HP < 55% di luar battle**: `I` (tas) → `Z` (pilih Power Charge) → `Z` (pakai
   ke digimon utama) → `X`/`I` sampai tas tertutup. HP sesudah dibaca ulang
   beberapa kali (bar bisa telat satu-dua frame). Terbukti +500 HP.
+- **HP < 30% di dalam battle**: bot **kabur** (`X`, 6× `Right`, `Z`) alih-alih
+  melanjutkan. Mati dikenai biaya BIT dan memaksa ganti digimon, jadi kabur
+  selalu lebih murah. Terbukti pada uji 14:59 (HP 20% → keluar battle → memancing
+  lagi).
 - **Panel MENANG / level-up**: `Z` untuk lanjut.
 - **Layar tak dikenal** (tas/dialog/panel): tombol diputar `X, I, X, Z`. `X`
   membatalkan dialog, `I` menutup tas, dan `Z` selalu didahului `X` sehingga `Z`
@@ -106,6 +139,8 @@ langka. Penyembuhan tetap lewat Power Charge di luar battle.
 
 | File | Fungsi |
 |---|---|
-| `dw3-farm.ps1` | mesin bot |
-| `start-farm.cmd` | peluncur |
+| `dw3-farm.ps1` | mesin bot (mode farm & mode mancing) |
+| `start-farm.cmd` | peluncur farm saja |
+| `start-farm-fish.cmd` | peluncur farm + mancing |
 | `farm-*.log` | catatan tiap aksi: waktu, hp, ds, panjang nama aksi, hp/ds sesudah aksi |
+| `fish-*.log` | catatan sama untuk mode mancing |

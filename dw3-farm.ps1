@@ -5,7 +5,10 @@
   [int]$ForceW = 0,
   [int]$ForceH = 0,
   [double]$HealBelow = 55,
-  [double]$SaveDsBelow = 45
+  [double]$SaveDsBelow = 45,
+  [switch]$Fish,
+  [int]$FishBubble = 800,
+  [double]$FleeBelow = 30
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -32,6 +35,10 @@ public class F17 {
   const int REF_CY = 419;
 
   public static int CB = 0;
+  // scratch buffers reused by FishScan so the per-frame hook scan does not
+  // allocate a full-frame mask on every call
+  static bool[] mask; static int maskW, maskH;
+  static readonly System.Collections.Generic.Stack<int> stack = new System.Collections.Generic.Stack<int>();
   public static double Sx(Bitmap b) { return b.Width / (double)REF_W; }
 
   public static IntPtr Find(string t0) {
@@ -181,6 +188,102 @@ public class F17 {
     }
     return new int[]{hpPct,dsPct};
   }
+
+  // ---- fishing ----------------------------------------------------------
+  // A blue/white fish bubble appears over the water; Space casts, then a
+  // timing bar ("Lemparkan") sweeps a hollow cursor. The bar is a fixed
+  // pattern relative to window width: green safe zones, lavender dead zones,
+  // and a small yellow block at the right end. The cursor is two white rings
+  // whose outer edges average to its centre; because the ring interior is
+  // hollow it shows whatever bar colour sits beneath, so the colour sampled
+  // AT the centre tells green (safe) versus lavender (dead) directly.
+  // LockBits is used because per-pixel GetPixel over these regions starved
+  // the window capture and made GetWindowRect fail.
+  static bool FGreen(int r,int g,int bl){ return g>=180&&r<=135&&bl<=70; }
+  static bool FYellow(int r,int g,int bl){ return r>=230&&g>=230&&bl>=80&&bl<=160; }
+  static bool FLav(int r,int g,int bl){ return Math.Abs(r-140)<=14&&Math.Abs(g-148)<=14&&bl>=235; }
+  static bool FWhite(int r,int g,int bl){ return r>=240&&g>=240&&bl>=240; }
+  // Hook icon fill: white phase, or the pale-blue phase which the game tints at
+  // night (day 159,174,224 -> night 107,129,203). Match by hue, not exact colour:
+  // red and green stay close together while blue sits 30-90 above them. Vivid
+  // sprite blues have a much darker red and are rejected by r>=90.
+  static bool FHookFill(int r,int g,int bl){
+    if(r>=235&&g>=235&&bl>=235) return true;
+    if(r<90) return false;
+    int dr=g-r; if(dr<-30||dr>30) return false;
+    int db=bl-g; return db>=30&&db<=90&&bl>=150; }
+  static bool FHookAcc(int r,int g,int bl){ return bl>=200&&g>=70&&g<=175&&r<=130&&(bl-g)>=55; }
+  // Returns {bubble, barPresent, cursorX, known, centerColor, gStart, gEnd, yellowStart, row}
+  public static int[] FishScan(Bitmap b) {
+    int W=b.Width,H=b.Height;
+    var data=b.LockBits(new Rectangle(0,0,W,H), System.Drawing.Imaging.ImageLockMode.ReadOnly, b.PixelFormat);
+    int stride=data.Stride, bpp=System.Drawing.Image.GetPixelFormatSize(b.PixelFormat)/8;
+    byte[] buf=new byte[stride*H]; Marshal.Copy(data.Scan0,buf,0,buf.Length); b.UnlockBits(data);
+    // Bubble: the fishing hook icon floats above the player anywhere on
+    // screen, so scan the whole playfield for it instead of a fixed band.
+    // It animates between a white fill and a pale-blue fill, both ~63x81 px at
+    // 1300 wide, with vivid-blue accents (~330 px) inside and a dark outline.
+    // So: cluster the fill colour, keep tall-ish blobs of hook size, and require
+    // the accents. Sprites and HUD text fail the size or the accent test.
+    double sx = W/1300.0;
+    int minArea=(int)(1200*sx*sx), maxArea=(int)(14000*sx*sx);
+    int minW=(int)(40*sx), maxW=(int)(120*sx), minH=(int)(40*sx), maxH=(int)(120*sx);
+    int minAcc=(int)(100*sx*sx);
+    int bub=0;
+    {
+      int x0=(int)(W*0.06), x1=(int)(W*0.94), y0=(int)(H*0.05), y1=(int)(H*0.86);
+      if (mask==null || maskW!=W || maskH!=H) { mask=new bool[W*H]; maskW=W; maskH=H; }
+      for(int y=y0;y<y1;y++){ int row=y*stride;
+        for(int x=x0;x<x1;x++){ int i=row+x*bpp; int bl=buf[i],g=buf[i+1],r=buf[i+2];
+          mask[y*W+x] = FHookFill(r,g,bl); } }
+      for(int y=y0;y<y1 && bub==0;y++) for(int x=x0;x<x1 && bub==0;x++){
+        int p=y*W+x; if(!mask[p]) continue;
+        stack.Clear(); stack.Push(p); mask[p]=false;
+        int n=0,mnx=x,mxx=x,mny=y,mxy=y;
+        while(stack.Count>0){ int q=stack.Pop(); n++;
+          int qx=q%W, qy=q/W;
+          if(qx<mnx)mnx=qx; if(qx>mxx)mxx=qx; if(qy<mny)mny=qy; if(qy>mxy)mxy=qy;
+          // 4-connectivity: diagonal bridges would merge the icon into
+          // neighbouring white sprites
+          if(qx>x0 && mask[q-1]){ mask[q-1]=false; stack.Push(q-1); }
+          if(qx<x1-1 && mask[q+1]){ mask[q+1]=false; stack.Push(q+1); }
+          if(qy>y0 && mask[q-W]){ mask[q-W]=false; stack.Push(q-W); }
+          if(qy<y1-1 && mask[q+W]){ mask[q+W]=false; stack.Push(q+W); } }
+        int cw=mxx-mnx+1, ch=mxy-mny+1;
+        if(n<minArea || n>maxArea || cw<minW || cw>maxW || ch<minH || ch>maxH) continue;
+        double ratio=(double)ch/cw; if(ratio<0.65 || ratio>1.65) continue;
+        int acc=0;
+        for(int yy=mny;yy<=mxy;yy++){ int row=yy*stride;
+          for(int xx=mnx;xx<=mxx;xx++){ int i=row+xx*bpp; if(FHookAcc(buf[i+2],buf[i+1],buf[i])) acc++; } }
+        if(acc<minAcc) continue;
+        bub=(int)(n/(sx*sx));   // size-normalised so the threshold works at any window size
+      }
+    }
+    // bar row: lower band row with the most yellow pixels
+    int rx0=(int)(W*0.28),rx1=(int)(W*0.72),ry0=(int)(H*0.70),ry1=(int)(H*0.84);
+    int bestRow=-1,bestY=0;
+    for(int y=ry0;y<=ry1;y++){ int row=y*stride; int n=0;
+      for(int x=rx0;x<=rx1;x++){ int i=row+x*bpp; if(FYellow(buf[i+2],buf[i+1],buf[i])) n++; }
+      if(n>bestY){bestY=n;bestRow=y;} }
+    if(bestRow<0 || bestY<5) return new int[]{bub,0,-1,0,0,0,0,0,0,bestRow};
+    int row2=bestRow*stride;
+    int widestLen=0,gS=0,gE=0,run=0,rS=0; int yStart=-1,wMin=99999,wMax=-1,lavN=0,gN=0;
+    for(int x=rx0;x<=rx1;x++){ int i=row2+x*bpp; int bl=buf[i],g=buf[i+1],r=buf[i+2];
+      if(FGreen(r,g,bl)){ gN++; if(run==0)rS=x; run++; if(run>widestLen){widestLen=run;gS=rS;gE=x;} } else run=0;
+      if(FYellow(r,g,bl) && yStart<0) yStart=x;
+      if(FLav(r,g,bl)) lavN++;
+      if(FWhite(r,g,bl)){ if(x<wMin)wMin=x; if(x>wMax)wMax=x; } }
+    // The zone layout is regenerated per cast, so the green zones are not one
+    // long run: a bar can be green 12 px / yellow / lavender / green 9 px ...
+    // What proves the bar is green pixels present at all plus a yellow block;
+    // the field has neither (grass green is g~121, failing FGreen).
+    if(yStart<0 || gN<8) return new int[]{bub,0,-1,0,0,0,0,(yStart<0?0:yStart),0,bestRow};
+    int cur=-1,known=0,span=0,cc=0;
+    if(wMax>=0){ span=wMax-wMin; if(span>=14&&span<=30){ cur=(wMin+wMax)/2; known=1;
+      int i=row2+cur*bpp; int bl=buf[i],g=buf[i+1],r=buf[i+2];
+      if(FGreen(r,g,bl)) cc=1; else if(FLav(r,g,bl)) cc=2; else if(FYellow(r,g,bl)) cc=3; } }
+    return new int[]{bub,1,cur,known,cc,gS,gE,(yStart<0?0:yStart),span,bestRow};
+  }
 }
 '@ -ReferencedAssemblies System.Drawing
 
@@ -203,6 +306,7 @@ if ($Probe -ne "") {
     "{0,-18} {1,-10} {2,4} {3,4} {4,4} {5,5} {6,5} {7,5} {8,5} {9,4} {10,4} {11,4}" -f `
       (Split-Path $f -Leaf),"$($b.Width)x$($b.Height)",[F17]::CB,$hd[0],$hd[1],$pl[1],`
       [F17]::BarWhite($b),[F17]::MapHeader($b),[F17]::InvPct($b),[F17]::InvTitle($b),[F17]::WinTitle($b),[F17]::DialogWhite($b)
+    if ($Fish) { $fs = [F17]::FishScan($b); "   FISH " + ($fs -join '|') }
     $b.Dispose()
   }
   exit 0
@@ -222,10 +326,13 @@ $unkSig=""; $unkSame=0
 $turn = 0
 $noSkill = $false
 $skillMiss = 0
+$fledThisBattle = $false
 $lastHeal = (Get-Date).AddSeconds(-60)
 $logged = $false
 $inBattle = $false
 $w0 = 0
+$fishCasts=0; $fishReels=0; $greenStreak=0; $lastCast=(Get-Date).AddSeconds(-30)
+$barFrames=0; $castWaitUntil=[DateTime]::MinValue; $lastStep=(Get-Date); $reelWaitUntil=[DateTime]::MinValue
 
 function Cap { param($hwnd) return [F17]::Cap($hwnd) }
 
@@ -270,6 +377,11 @@ while ((Get-Date) -lt $deadline) {
   $pl  = [F17]::Plate($img)
   $r = $pl[1]
   $hp = $hd[0]; $ds = $hd[1]
+  # NB: do not name this $fish - it would collide with the -Fish switch
+  # (PowerShell variables are case-insensitive) and the [switch] type
+  # constraint would coerce the scan result to $false.
+  $fscan = $null
+  if ($Fish -and $map -ge 300) { $fscan = [F17]::FishScan($img) }
   $img.Dispose()
 
   # A real turn also lights the hint row under the bar (measured 888..1250 at
@@ -366,6 +478,66 @@ while ((Get-Date) -lt $deadline) {
       }
       $lastHeal = Get-Date; continue
     }
+    # --- opportunistic fishing -------------------------------------------
+    # Reached only when HP is safe (the heal block above returns first). While
+    # the timing bar is up, reel; otherwise, if a fish bubble is present, cast.
+    # Reel only when the cursor centre has been green for two consecutive
+    # frames: at ~0.4 px/ms and ~55 ms between scans that puts the cursor well
+    # inside the zone, so the ~15 px of capture-to-key latency cannot drift it
+    # onto a dead (lavender) segment. After casting, stay put until the bar
+    # draws instead of walking off, and force a press if the bar lingers.
+    if ($null -ne $fscan) {
+      $now = Get-Date
+      # One press per cast: the bar lingers a few frames after the press while
+      # the scene switches, and without this guard the next iteration would
+      # press again and re-open the minigame.
+      if ($now -lt $reelWaitUntil) { Start-Sleep -Milliseconds 120; continue }
+      $barUp = ($fscan[1] -eq 1 -and $fscan[3] -eq 1)
+      if ($barUp) {
+        $castWaitUntil = [DateTime]::MinValue
+        $barFrames++
+        if ($fscan[4] -eq 1) { $greenStreak++ } else { $greenStreak = 0 }
+        if ($greenStreak -ge 2 -or $barFrames -gt 400) {
+          [F17]::Key($h, 0x20, 0x39, $false)
+          $fishReels++
+          "$ts,fish_reel,$hp,$ds,-,cursor=$($fscan[2]) green=$($fscan[5])..$($fscan[6])" | Add-Content $LogPath
+          "$ts FISH reel cursor=$($fscan[2]) green=$($fscan[5])..$($fscan[6])"
+          $greenStreak = 0; $barFrames = 0
+          $reelWaitUntil = $now.AddMilliseconds(2500)
+          Start-Sleep -Milliseconds 900
+          continue
+        }
+        Start-Sleep -Milliseconds 50
+        continue
+      }
+      $barFrames = 0; $greenStreak = 0
+      if ($now -lt $castWaitUntil) {
+        Start-Sleep -Milliseconds 120
+        continue
+      }
+      if ($fscan[0] -ge $FishBubble -and ($now - $lastCast).TotalSeconds -gt 3) {
+        [F17]::Key($h, 0x20, 0x39, $false)
+        $fishCasts++; $lastCast = $now
+        $castWaitUntil = $now.AddMilliseconds(2200)
+        "$ts,fish_cast,$hp,$ds,-,bubble=$($fscan[0])" | Add-Content $LogPath
+        "$ts FISH cast bubble=$($fscan[0])"
+        Start-Sleep -Milliseconds 400
+        continue
+      }
+    }
+
+    # In fish mode the player stands on a fishing spot, and the hook only
+    # appears while they are near the water. Do not walk at all: even a short
+    # W/S nudge drifts the character off a narrow water edge and the hook
+    # disappears for the rest of the session. Stand still and poll.
+    if ($Fish) {
+      if (((Get-Date) - $lastStep).TotalSeconds -gt 60) {
+        "$ts FISH no hook (stand at the water edge until the hook icon shows)" | Add-Content $LogPath
+        "$ts FISH no hook - stand at the water edge"
+        $lastStep = Get-Date
+      }
+      Start-Sleep -Milliseconds 150; continue
+    }
     $d = $dirs[$di % 4]; $di++
     [F17]::Hold($h, $d[0], $d[1], 700)
     $walks++
@@ -383,9 +555,33 @@ while ((Get-Date) -lt $deadline) {
       "$ts BATTLE start hp=$($hd0[0])% ds=$($hd0[1])% plate=$($p0[1])"
     }
     $inBattle = $true
+    $fledThisBattle = $false
   }
 
   if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }
+
+  # Critical HP: leave the fight instead of losing a digimon. A death costs BIT
+  # and swaps in the next digimon, so fleeing is always the cheaper outcome.
+  # From slot 1 exactly six Right presses reach Kabur (slot 7); the wrap can
+  # only land on slot 6 (Item), and the next turn's X recovers from that.
+  if ($hp -ge 0 -and $hp -lt $FleeBelow -and -not $fledThisBattle) {
+    $fledThisBattle = $true
+    [F17]::Key($h, 0x58, 0x2D, $false)
+    Start-Sleep -Milliseconds 260
+    for ($i = 0; $i -lt 6; $i++) {
+      [F17]::Key($h, 0x27, 0x4D, $true)
+      Start-Sleep -Milliseconds 200
+    }
+    [F17]::Key($h, 0x5A, 0x2C, $false)
+    Start-Sleep -Milliseconds 1200
+    # Some battles ask "run away?" first; a second Z confirms it.
+    $c = Cap $h
+    if ($null -ne $c) { $p = [F17]::Plate($c); $c.Dispose()
+      if ($p[1] -gt 0) { [F17]::Key($h, 0x5A, 0x2C, $false); Start-Sleep -Milliseconds 900 } }
+    "$ts,flee,$hp,$ds,-,hp below $FleeBelow" | Add-Content $LogPath
+    "$ts FLEE hp=$hp% (below $FleeBelow%)"
+    continue
+  }
 
   # Choose the action. Read HP/DS first (above), then pick from the skill list.
   # HP below the save line means the fight must be survivable without spending
@@ -438,4 +634,4 @@ while ((Get-Date) -lt $deadline) {
   "$ts $kind hp=$hp% ds=$ds slot=$want -> hp2=$hp2 ds2=$ds2"
 }
 
-"done window=${w0}px basic_actions=$basics skill_fired=$skillFired skill_fallback=$skillNotfound heals=$heals heal_failed=$healFails unknown_screens=$unknown min_hp=$minHp field_walks=$walks"
+"done window=${w0}px basic_actions=$basics skill_fired=$skillFired skill_fallback=$skillNotfound heals=$heals heal_failed=$healFails unknown_screens=$unknown min_hp=$minHp field_walks=$walks fish_casts=$fishCasts fish_reels=$fishReels"

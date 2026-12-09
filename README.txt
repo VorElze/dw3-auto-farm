@@ -1,0 +1,119 @@
+AUTO FARM DW3 ONLINE (latar belakang)
+=====================================
+
+APA INI
+  Bot yang memutar pola jalan W-A-S-D untuk memicu encounter, lalu
+  menyelesaikan pertarungan memakai serangan biasa + 2 skill, dan minum
+  Power Charge saat HP rendah. Berjalan tanpa mengambil fokus/cursor:
+  Anda tetap bisa bekerja di aplikasi lain.
+
+  Ini terpisah dari auto-battle VIP. Tombol O tidak dipakai sama sekali.
+
+CARA PAKAI
+  1. Buka game, login, berdiri di area farm (misal Divermon Lake).
+  2. Klik dua kali  start-farm.cmd
+     atau lewat cmd:  start-farm.cmd 120   (120 menit)
+  3. Biarkan jendela hitam tetap terbuka. Tekan Ctrl+C untuk berhenti.
+  4. Baris terakhir menampilkan ringkasan; detail ada di farm-*.log
+
+MODE MANCING (start-farm-fish.cmd)
+  1. Jalan manual sampai berdiri di tepi air / dermaga, sampai ikon
+     KAIL (biru pucat dengan garis putih, bergoyang di atas digimon)
+     benar-benar muncul. Kalau ikon itu belum ada, minigame tidak
+     akan jalan dan bot tidak akan memaksa.
+  2. Klik dua kali  start-farm-fish.cmd
+     atau lewat cmd:  start-farm-fish.cmd 120   (120 menit)
+  3. Bot menahan posisi di titik itu (tidak mengembara, hanya geser
+     W/S 150 ms tiap 8 detik supaya sesi tidak idle), memantau ikon
+     kail, lalu:
+       ikon kail terlihat -> Space (lempar kail)
+       bar "Lemparkan" muncul -> Space HANYA saat kursor putih berada
+         di zona HIJAU (dua frame berturut-turut, karena gambar
+         tertinggal 1-2 frame dari kenyataan), lalu pertarungan
+         diselesaikan seperti mode farm biasa
+       satu lemparan = satu tekanan (ada jeda 2,5 detik) supaya tidak
+         menekan dua kali dan membuka ulang minigame
+  Hasil di ringkasan: fish_casts (lemparan) dan fish_reels (tekanan).
+
+UKURAN JENDELA (tidak lagi dipatok 1300x815)
+  Bot mengukur sendiri jendela game setiap kali mengambil gambar:
+    - Panel HP/DS  : menempel kiri-atas, tidak ikut di-scale game
+    - Judul peta   : menempel tepi kanan
+    - Bar perintah : di tengah, menempel dasar area gambar
+    - Panel dialog : di tengah area gambar
+  Jadi ukuran/D PI layar lain tidak perlu disetel ulang. Yang perlu:
+  jendela game JANGAN diubah ukurannya SAAT bot berjalan (koordinat
+  diukur ulang tiap frame, tapi game sendiri bisa salah gambar bila
+  di-resize di tengah pertarungan).
+
+  Catatan hasil uji: terbaca dan berjalan di 1300x815, 1616x939,
+  1067x718, dan 1015x641. Pada jendela 1000x1100 game tidak menggambar
+  bar perintah sama sekali (cacat UI game), jadi ukuran itu tidak bisa
+  dipakai. Panel HP/DS dan bar perintah diukur dari tinggi area gambar;
+  judul peta dan panel dialog dari lebar/tepi.
+
+SYARAT
+  - Jendela game JANGAN di-minimize (kalau minimize, gambar jadi hitam).
+    Bot mendeteksi ini, mencoba memunculkan jendela tanpa merebut fokus,
+    dan berhenti mengirim tombol selama buta.
+  - Jangan menekan tombol saat bot jalan. Input keyboard asli akan
+    bercampur dengan input bot.
+  - JALANKAN HANYA SATU BOT. Dua bot pada saat bersamaan sama-sama
+    mengirim X/Right/Z, jadi slot perintah meleset ke Tukar/Kabur dan
+    digimon berganti-ganti tanpa kendali. Tutup dulu jendela bot lama.
+
+YANG DILAKUKAN BOT
+  - Field (bar perintah tidak ada): jalan bergantian W-D-S-A 700 ms.
+  - Battle (bar perintah ada): tiap giliran HP/DS dibaca dulu, baru
+    memilih aksi:
+      * HP di bawah batas aman -> basic saja (biar selamat tanpa DS).
+      * DS >= 20% -> V-Breath Arrow (45 DS).
+      * DS >= 10% -> Hammer Punch (25 DS).
+      * selain itu -> Serang (basic).
+    Pemilihan slot dengan MENGHITUNG, bukan mencocokkan lebar teks:
+    X mengembalikan kursor ke slot 1, lalu paling banyak dua kali Right
+    untuk mencapai skill. Tukar/Kabur baru tercapai setelah enam Right,
+    jadi tidak mungkin kepilih. Tombol Left TIDAK PERNAH ditekan:
+    dari slot 1, Left membungkus langsung ke Kabur (itu penyebab bot
+    lama kabur dari pertarungan).
+  - HP < 55% di luar battle: I (tas) -> Z (pilih Power Charge) ->
+    Z (pakai ke digimon utama) -> X/I sampai tas tertutup. HP sesudah
+    dibaca ulang beberapa kali (bar bisa telat satu-dua frame).
+    Terbukti +500 HP.
+  - HP < 30% DI DALAM battle: bot kabur (X, 6x Right, Z) alih-alih
+    melanjutkan. Mati dikenai biaya BIT dan memaksa ganti digimon,
+    jadi kabur selalu lebih murah. Terbukti jalan di uji 14:59
+    (HP 20% -> keluar battle -> memancing lagi).
+  - Panel MENANG / level-up: Z untuk lanjut.
+  - Layar tak dikenal (tas/dialog/panel): tombol diputar X, I, X, Z.
+    X membatalkan dialog, I menutup tas, dan Z selalu didahului X
+    sehingga Z tidak pernah mengonfirmasi dialog kedua.
+
+CATATAN DS
+  DS hanya dipakai untuk skill dan TIDAK pulih sendiri di lapangan
+  (diuji diam 45 detik: HP/DS tidak naik). DS pulih saat level-up atau
+  saat digimon berganti. Jadi setelah DS habis bot otomatis main
+  serangan biasa sampai DS terisi lagi. Ini aturan game, bukan bug.
+
+CATATAN ITEM DI DALAM BATTLE
+  Slot 6 (Item) di dalam battle memang ada dan berisi "Super Charge
+  +1000 HP", TAPI bot TIDAK memakainya otomatis. Nama item berwarna
+  tan (bukan putih) dan tidak bisa diverifikasi mesin tanpa OCR; salah
+  konfirmasi bisa membuang item langka. Penyembuhan tetap lewat Power
+  Charge di luar battle.
+
+BATASAN
+  - Ramuan hanya bekerja di luar battle. Di dalam battle bot tidak bisa
+    menyembuhkan, jadi HP bisa turun tajam kalau pertarungan panjang.
+    Mati dikenai biaya BIT.
+  - Stok Power Charge terbatas; bot tidak berbelanja.
+  - Angka BIT/EXP tidak dibaca dari layar (hanya HP/DS), jadi ringkasan
+    tidak memuat pendapatan BIT.
+
+FILE
+  dw3-farm.ps1       mesin bot (mode farm & mode mancing)
+  start-farm.cmd     peluncur farm saja
+  start-farm-fish.cmd peluncur farm + mancing
+  farm-*.log         catatan tiap aksi: waktu, hp, ds, panjang nama aksi,
+                     hp/ds sesudah aksi
+  fish-*.log         catatan sama untuk mode mancing
