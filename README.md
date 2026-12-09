@@ -27,6 +27,7 @@ done ver=2.1 window=1025px ... fish_casts=6 fish_reels=6
 | `v2.0` | Tambah mode mancing (deteksi kail siang/malam, tekan Space di zona hijau) dan kabur otomatis saat HP < 30% di dalam battle. |
 | `v2.1` | Launcher jalan **tanpa batas waktu** (`-Seconds 0`), frame gelap (transisi battle) tidak lagi disalahartikan sebagai jendela minimize, dan handle jendela dicari ulang kalau game ditutup/dibuka. |
 | `v2.2` | Jalan di field jadi tap pendek 150 ms (W→S→A→D) supaya karakter bergoyang di tempat, tidak berjalan jauh/masuk portal. Bisa disetel dengan `-StepMs`. |
+| `v2.3` | GUI portable `dw3-farm-gui.exe`: tombol Mulai Farm / Mulai Mancing / Stop, pengaturan tap & durasi, dan aktivitas bot, tanpa `.cmd`. |
 
 Ambil versi tertentu dengan `git checkout v2.0`.
 
@@ -50,6 +51,32 @@ judul `DW3 Online`, jadi bisa dijalankan dari mana saja.
 5. Baris terakhir menampilkan ringkasan; detail ada di `farm-*.log`.
 
 Tidak ada dependensi yang perlu dipasang — cukup PowerShell bawaan Windows.
+
+## GUI (`dw3-farm-gui.exe`)
+
+Tidak perlu jendela hitam atau `.cmd`: jalankan **`dw3-farm-gui.exe`** (klik dua
+kali). Isinya:
+
+- **Mulai Farm** / **Mulai Mancing** — bot langsung jalan tanpa batas waktu
+- **Stop** — mematikan bot (sama seperti menutup jendela bot)
+- **Panjang tap jalan (ms)** — 150 default; kecilkan kalau karakter masih
+  bergeser, besarkan kalau encounter terlalu jarang (40–400)
+- **Durasi (menit)** — 0 = tanpa batas
+- **Aktivitas bot** — keluaran konsol bot ditampilkan di sini, plus baris log
+  terakhir (HP/DS/aksi) di bawahnya
+- **Folder Log** — membuka folder log di Explorer
+
+Catatan:
+
+- GUI dan `dw3-farm.ps1` harus satu folder. Kalau `dw3-farm.ps1` ada di sebelah
+  exe, file itu yang dipakai (jadi update skrip tidak perlu build ulang); kalau
+  tidak ada, exe memakai salinan skrip yang ditanam di dalamnya.
+- GUI menolak start kalau masih ada bot lain yang jalan (dua bot = slot perintah
+  meleset).
+- Menutup GUI saat bot masih jalan akan menanyakan dulu, lalu mematikan bot.
+- Pengaturan tap & durasi disimpan di `dw3-gui.ini` (dibuat otomatis).
+- Build ulang exe: `build-gui.cmd` (butuh `csc.exe` .NET Framework 4 bawaan
+  Windows, tidak perlu install apa pun).
 
 ## Tanpa batas waktu
 
@@ -180,8 +207,11 @@ langka. Penyembuhan tetap lewat Power Charge di luar battle.
 
 | File | Fungsi |
 |---|---|
+| `dw3-farm-gui.exe` | GUI portable: Mulai Farm/Mancing, Stop, pengaturan tap, aktivitas bot |
 | `dw3-farm.ps1` | mesin bot (mode farm & mode mancing) |
 | `start-farm.cmd` | peluncur farm (klik dua kali = tanpa batas, `start-farm.cmd 120` = 120 menit) |
 | `start-farm-fish.cmd` | peluncur farm + mancing (klik dua kali = tanpa batas) |
 | `farm-*.log` | catatan tiap aksi: waktu, hp, ds, panjang nama aksi, hp/ds sesudah aksi |
 | `fish-*.log` | catatan sama untuk mode mancing |
+| `gui/Dw3FarmGui.cs` | sumber GUI (C# WinForms) |
+| `build-gui.cmd` | kompilasi ulang `dw3-farm-gui.exe` |

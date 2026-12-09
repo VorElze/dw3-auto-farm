@@ -17,6 +17,17 @@ CARA PAKAI
   4. Baris terakhir menampilkan ringkasan; detail ada di farm-*.log
 
   TANPA BATAS WAKTU
+    GUI (dw3-farm-gui.exe)
+      Klik dua kali dw3-farm-gui.exe - tidak perlu jendela hitam/.cmd.
+        Mulai Farm / Mulai Mancing : bot jalan tanpa batas
+        Stop                       : matikan bot
+        Panjang tap jalan (ms)     : 150 default, 40..400
+        Durasi (menit)             : 0 = tanpa batas
+        Aktivitas bot              : output bot + baris log terakhir
+        Folder Log                 : buka folder log
+      dw3-farm-gui.exe harus satu folder dengan dw3-farm.ps1
+      (kalau ps1 tidak ada, exe memakai salinan yang ditanam di dalamnya).
+      Build ulang: build-gui.cmd (csc.exe bawaan Windows, tanpa install).
     Klik dua kali start-farm.cmd = jalan TERUS sampai Anda menutup
     jendela bot atau menekan Ctrl+C. (Versi lama berhenti sendiri
     setelah 60 menit; itu timer, bukan crash.)
@@ -126,6 +137,7 @@ BATASAN
     tidak memuat pendapatan BIT.
 
 FILE
+  dw3-farm-gui.exe   GUI portable (Mulai Farm/Mancing, Stop, aktivitas bot)
   dw3-farm.ps1       mesin bot (mode farm & mode mancing)
   start-farm.cmd     peluncur farm (klik dua kali = tanpa batas,
                      start-farm.cmd 120 = 120 menit)

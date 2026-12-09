@@ -1,6 +1,10 @@
 # Runtime logs produced by the bot
 farm-*.log
+fish-*.log
 *.log
+
+# GUI settings written next to the exe
+dw3-gui.ini
 
 # Windows junk
 Thumbs.db
