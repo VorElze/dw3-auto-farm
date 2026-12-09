@@ -1,8 +1,10 @@
 @echo off
 REM ============================================================
 REM  DW3 Online - background auto farm + auto fishing
-REM  Cara pakai: klik dua kali file ini, atau
-REM  start-farm-fish.cmd 10   (10 = menit, default 60)
+REM  Cara pakai:
+REM    klik dua kali file ini        -> jalan TERUS sampai Ctrl+C
+REM    start-farm-fish.cmd 120       -> hanya 120 menit
+REM    start-farm-fish.cmd 0         -> tanpa batas (sama seperti klik dua kali)
 REM  Hentikan: tutup jendela ini atau tekan Ctrl+C
 REM
 REM  Syarat: karakter HARUS sudah berdiri di tepi air/dermaga
@@ -12,11 +14,17 @@ REM  menahan posisi lalu memancing di titik itu.
 REM ============================================================
 setlocal
 set MIN=%1
-if "%MIN%"=="" set MIN=60
+if "%MIN%"=="" set MIN=0
+if /I "%MIN%"=="inf" set MIN=0
 set SEC=0
 set /a SEC=%MIN%*60
+if "%SEC%"=="0" (
+  echo Menjalankan auto farm + mancing TANPA BATAS WAKTU.
+  echo Hentikan: tutup jendela ini atau tekan Ctrl+C.
+) else (
+  echo Menjalankan auto farm + mancing selama %MIN% menit...
+)
 set LOG=%~dp0fish-%RANDOM%.log
-echo Menjalankan auto farm + mancing selama %MIN% menit...
 echo Log: %LOG%
 echo.
 echo Pastikan ikon kail sudah terlihat di atas digimon Anda.

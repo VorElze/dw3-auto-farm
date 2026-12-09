@@ -16,6 +16,18 @@ CARA PAKAI
   3. Biarkan jendela hitam tetap terbuka. Tekan Ctrl+C untuk berhenti.
   4. Baris terakhir menampilkan ringkasan; detail ada di farm-*.log
 
+  TANPA BATAS WAKTU
+    Klik dua kali start-farm.cmd = jalan TERUS sampai Anda menutup
+    jendela bot atau menekan Ctrl+C. (Versi lama berhenti sendiri
+    setelah 60 menit; itu timer, bukan crash.)
+    Batas waktu opsional:
+      start-farm.cmd 120             farm 120 menit
+      start-farm-fish.cmd 480        farm + mancing 8 jam
+      start-farm.cmd 0               tanpa batas (sama seperti tanpa angka)
+      dw3-farm.ps1 -Seconds 0        langsung ke mesin bot, tanpa batas
+    Kalau game ditutup lalu dibuka lagi, bot mencari ulang jendela
+    DW3 Online sendiri (~4 detik) dan lanjut.
+
 MODE MANCING (start-farm-fish.cmd)
   1. Jalan manual sampai berdiri di tepi air / dermaga, sampai ikon
      KAIL (biru pucat dengan garis putih, bergoyang di atas digimon)
@@ -112,8 +124,9 @@ BATASAN
 
 FILE
   dw3-farm.ps1       mesin bot (mode farm & mode mancing)
-  start-farm.cmd     peluncur farm saja
-  start-farm-fish.cmd peluncur farm + mancing
+  start-farm.cmd     peluncur farm (klik dua kali = tanpa batas,
+                     start-farm.cmd 120 = 120 menit)
+  start-farm-fish.cmd peluncur farm + mancing (klik dua kali = tanpa batas)
   farm-*.log         catatan tiap aksi: waktu, hp, ds, panjang nama aksi,
                      hp/ds sesudah aksi
   fish-*.log         catatan sama untuk mode mancing

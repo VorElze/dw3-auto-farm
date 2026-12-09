@@ -1,4 +1,5 @@
 ﻿param(
+  # 0 or less = run until the window is closed or Ctrl+C, no deadline.
   [int]$Seconds = 600,
   [string]$LogPath = (Join-Path ([System.IO.Path]::GetTempPath()) "farm.log"),
   [string]$Probe = "",
@@ -13,8 +14,9 @@
 $ErrorActionPreference = "Stop"
 # Bumped every time the shipped behaviour changes, so a log or a console banner
 # tells you which file is actually running. v1 = farm only, v2 = + fishing and
-# the flee-below-30% rule.
-$BotVersion = "2.0"
+# the flee-below-30% rule, v2.1 = -Seconds 0 (unlimited) and dark frames are no
+# longer mistaken for a minimized window.
+$BotVersion = "2.1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -319,12 +321,14 @@ if ($Probe -ne "") {
 $h = [F17]::Find("DW3 Online")
 if ($h -eq [IntPtr]::Zero) { "game window not found"; exit 1 }
 "hwnd=$h log=$LogPath"
-"dw3-auto-farm v$BotVersion  mode=" + $(if ($Fish) { "FISH (diam di tepi air, cast otomatis)" } else { "FARM (WASD)" })
+"dw3-auto-farm v$BotVersion  mode=" + $(if ($Fish) { "FISH (diam di tepi air, cast otomatis)" } else { "FARM (WASD)" }) + `
+  "  durasi=" + $(if ($Seconds -le 0) { "tanpa batas (Ctrl+C untuk berhenti)" } else { "$([int]($Seconds/60)) menit" })
 "time,event,hp,ds,plate,note" | Set-Content $LogPath
 
 $dirs = @( @(0x57,0x11,'W'), @(0x44,0x20,'D'), @(0x53,0x1F,'S'), @(0x41,0x1E,'A') )
 $di = 0
-$deadline = (Get-Date).AddSeconds($Seconds)
+# -Seconds 0 (or negative) means "run until the window is closed or Ctrl+C".
+$deadline = if ($Seconds -le 0) { [DateTime]::MaxValue } else { (Get-Date).AddSeconds($Seconds) }
 $basics=0; $skillFired=0; $skillNotfound=0; $walks=0
 $heals=0; $healFails=0; $minHp=100; $unknown=0
 $unkSig=""; $unkSame=0
@@ -334,6 +338,8 @@ $skillMiss = 0
 $fledThisBattle = $false
 $lastHeal = (Get-Date).AddSeconds(-60)
 $logged = $false
+$darkFrames = 0
+$capFails = 0
 $inBattle = $false
 $w0 = 0
 $fishCasts=0; $fishReels=0; $greenStreak=0; $lastCast=(Get-Date).AddSeconds(-30)
@@ -362,16 +368,41 @@ function CloseBag {
 
 while ((Get-Date) -lt $deadline) {
   $img = Cap $h
-  if ($null -eq $img) { Start-Sleep -Milliseconds 250; continue }
+  if ($null -eq $img) {
+    # The handle can die when the game is closed, crashes, or is reopened.
+    # Without this the loop would poll a dead handle forever and look "stopped".
+    $capFails++
+    if ($capFails -eq 1) { "capture gagal - menunggu jendela DW3 Online (bot tetap jalan)" }
+    if ($capFails % 16 -eq 0) {
+      $nh = [F17]::Find("DW3 Online")
+      if ($nh -ne [IntPtr]::Zero) {
+        if ($nh -ne $h) { $h = $nh; "window re-acquired hwnd=$h" }
+        $capFails = 0
+      }
+    }
+    Start-Sleep -Milliseconds 250; continue
+  }
+  $capFails = 0
   if (-not $logged) { $w0 = $img.Width; "window=$($img.Width)x$($img.Height) contentBottom=$([F17]::CB)"; $logged = $true }
 
+  # A dark frame is either the window really being minimized/occluded (iconic)
+  # or a battle fade/loading screen. Only the iconic case needs the restore;
+  # otherwise just wait a short beat. Treating every dark frame as "minimized"
+  # cost 1.5 s per battle transition on a normal window.
   if ([F17]::Bright($img) -lt 12) {
     $img.Dispose()
-    if ([F17]::IsIconic($h)) { [void][F17]::ShowWindow($h, 4) }
-    "window_minimized -> restore attempted, waiting"
-    Start-Sleep -Milliseconds 1500
+    if ([F17]::IsIconic($h)) {
+      [void][F17]::ShowWindow($h, 4)
+      "window_minimized -> restore attempted, waiting"
+      Start-Sleep -Milliseconds 1500
+    } else {
+      $darkFrames++
+      if ($darkFrames % 400 -eq 1) { "frame gelap (transisi/loading) - menunggu" }
+      Start-Sleep -Milliseconds 120
+    }
     continue
   }
+  $darkFrames = 0
 
   $ts = Get-Date -Format 'HH:mm:ss'
   $sx = $img.Width / 1300.0

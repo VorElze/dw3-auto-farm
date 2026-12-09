@@ -1,17 +1,25 @@
 @echo off
 REM ============================================================
 REM  DW3 Online - background auto farm
-REM  Cara pakai: klik dua kali file ini, atau
-REM  start-farm.cmd 10     (10 = menit, default 60)
+REM  Cara pakai:
+REM    klik dua kali file ini        -> jalan TERUS sampai Ctrl+C
+REM    start-farm.cmd 120            -> hanya 120 menit
+REM    start-farm.cmd 0              -> tanpa batas (sama seperti klik dua kali)
 REM  Hentikan: tutup jendela ini atau tekan Ctrl+C
 REM ============================================================
 setlocal
 set MIN=%1
-if "%MIN%"=="" set MIN=60
+if "%MIN%"=="" set MIN=0
+if /I "%MIN%"=="inf" set MIN=0
 set SEC=0
 set /a SEC=%MIN%*60
+if "%SEC%"=="0" (
+  echo Menjalankan auto farm TANPA BATAS WAKTU.
+  echo Hentikan: tutup jendela ini atau tekan Ctrl+C.
+) else (
+  echo Menjalankan auto farm selama %MIN% menit...
+)
 set LOG=%~dp0farm-%RANDOM%.log
-echo Menjalankan auto farm selama %MIN% menit...
 echo Log: %LOG%
 echo.
 echo Jangan minimize jendela game. Boleh ditutup jendela lain di atasnya.
