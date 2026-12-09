@@ -1,6 +1,6 @@
 # Auto Farm DW3 Online
 
-Bot latar-belakang untuk DW3 Online: memutar pola jalan **W-A-S-D** untuk
+Bot latar-belakang untuk DW3 Online: mengetuk pola jalan **W-S-A-D** pendek untuk
 memicu encounter, menyelesaikan pertarungan dengan **serangan biasa + 2 skill**,
 dan meminum **Power Charge** saat HP rendah. Berjalan **tanpa merebut fokus atau
 cursor** — Anda tetap bisa bekerja di aplikasi lain.
@@ -26,6 +26,7 @@ done ver=2.1 window=1025px ... fish_casts=6 fish_reels=6
 | `v1.0` | Farm saja: WASD, serangan biasa + 2 skill, Power Charge. Belum ada mancing, belum ada kabur. |
 | `v2.0` | Tambah mode mancing (deteksi kail siang/malam, tekan Space di zona hijau) dan kabur otomatis saat HP < 30% di dalam battle. |
 | `v2.1` | Launcher jalan **tanpa batas waktu** (`-Seconds 0`), frame gelap (transisi battle) tidak lagi disalahartikan sebagai jendela minimize, dan handle jendela dicari ulang kalau game ditutup/dibuka. |
+| `v2.2` | Jalan di field jadi tap pendek 150 ms (W→S→A→D) supaya karakter bergoyang di tempat, tidak berjalan jauh/masuk portal. Bisa disetel dengan `-StepMs`. |
 
 Ambil versi tertentu dengan `git checkout v2.0`.
 
@@ -123,7 +124,11 @@ area gambar; judul peta dan panel dialog dari lebar/tepi.
 
 ## Yang dilakukan bot
 
-- **Field** (bar perintah tidak ada): jalan bergantian `W-D-S-A` 700 ms.
+- **Field** (bar perintah tidak ada): tap pendek `W,S,A,D` masing-masing **150 ms**
+  (bisa disetel `-StepMs 40..400`). Urutannya W→S→A→D sehingga tiap tap langsung
+  dibalas arah lawannya: karakter bergoyang di tempat, maksimal ~1 langkah dari
+  titik start, tidak berjalan jauh dan tidak masuk portal. Versi lama menahan
+  700 ms per leg, cukup untuk menyeberang map.
   Di mode mancing: tahan posisi dan pantau ikon kail.
 - **Battle** (bar perintah ada): tiap giliran HP/DS dibaca dulu, baru memilih
   aksi:

@@ -2,7 +2,7 @@ AUTO FARM DW3 ONLINE (latar belakang)
 =====================================
 
 APA INI
-  Bot yang memutar pola jalan W-A-S-D untuk memicu encounter, lalu
+  Bot yang mengetuk pola jalan W-S-A-D pendek untuk memicu encounter, lalu
   menyelesaikan pertarungan memakai serangan biasa + 2 skill, dan minum
   Power Charge saat HP rendah. Berjalan tanpa mengambil fokus/cursor:
   Anda tetap bisa bekerja di aplikasi lain.
@@ -75,7 +75,10 @@ SYARAT
     digimon berganti-ganti tanpa kendali. Tutup dulu jendela bot lama.
 
 YANG DILAKUKAN BOT
-  - Field (bar perintah tidak ada): jalan bergantian W-D-S-A 700 ms.
+  - Field (bar perintah tidak ada): tap pendek W,S,A,D masing-masing
+    150 ms (bisa disetel -StepMs 40..400). Urutannya W->S->A->D jadi
+    tiap tap dibalas arah lawannya: karakter bergoyang di tempat,
+    maksimal ~1 langkah dari titik start, tidak masuk portal.
   - Battle (bar perintah ada): tiap giliran HP/DS dibaca dulu, baru
     memilih aksi:
       * HP di bawah batas aman -> basic saja (biar selamat tanpa DS).

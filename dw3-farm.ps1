@@ -9,14 +9,18 @@
   [double]$SaveDsBelow = 45,
   [switch]$Fish,
   [int]$FishBubble = 800,
-  [double]$FleeBelow = 30
+  [double]$FleeBelow = 30,
+  # Length of one field walk tap in ms. Short taps plus alternating opposite
+  # keys keep the character within ~1 step of where the bot started.
+  [int]$StepMs = 150
 )
 $ErrorActionPreference = "Stop"
 # Bumped every time the shipped behaviour changes, so a log or a console banner
 # tells you which file is actually running. v1 = farm only, v2 = + fishing and
 # the flee-below-30% rule, v2.1 = -Seconds 0 (unlimited) and dark frames are no
-# longer mistaken for a minimized window.
-$BotVersion = "2.1"
+# longer mistaken for a minimized window, v2.2 = short alternating field taps so
+# the character jitters in place instead of walking into a portal.
+$BotVersion = "2.2"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -325,7 +329,14 @@ if ($h -eq [IntPtr]::Zero) { "game window not found"; exit 1 }
   "  durasi=" + $(if ($Seconds -le 0) { "tanpa batas (Ctrl+C untuk berhenti)" } else { "$([int]($Seconds/60)) menit" })
 "time,event,hp,ds,plate,note" | Set-Content $LogPath
 
-$dirs = @( @(0x57,0x11,'W'), @(0x44,0x20,'D'), @(0x53,0x1F,'S'), @(0x41,0x1E,'A') )
+# One field tap: short, and the next key is always the opposite direction
+# (W->S, A->D) so the character jitters in place. The old 700 ms legs walked a
+# full run per leg, which drifted across the map and could enter a portal and
+# change map mid-farm. Clamped so a tap can never become a long hold.
+if ($StepMs -lt 40) { $StepMs = 40 }
+if ($StepMs -gt 400) { $StepMs = 400 }
+
+$dirs = @( @(0x57,0x11,'W'), @(0x53,0x1F,'S'), @(0x41,0x1E,'A'), @(0x44,0x20,'D') )
 $di = 0
 # -Seconds 0 (or negative) means "run until the window is closed or Ctrl+C".
 $deadline = if ($Seconds -le 0) { [DateTime]::MaxValue } else { (Get-Date).AddSeconds($Seconds) }
@@ -574,10 +585,12 @@ while ((Get-Date) -lt $deadline) {
       }
       Start-Sleep -Milliseconds 150; continue
     }
+    # One short tap per iteration; $dirs is ordered W,S,A,D so each tap is
+    # immediately undone by the next one. Net drift stays inside ~1 step.
     $d = $dirs[$di % 4]; $di++
-    [F17]::Hold($h, $d[0], $d[1], 700)
+    [F17]::Hold($h, $d[0], $d[1], $StepMs)
     $walks++
-    Start-Sleep -Milliseconds 60; continue
+    Start-Sleep -Milliseconds 90; continue
   }
 
   # --- battle turn -------------------------------------------------------
