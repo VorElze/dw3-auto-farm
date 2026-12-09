@@ -28,6 +28,7 @@ done ver=2.1 window=1025px ... fish_casts=6 fish_reels=6
 | `v2.1` | Launcher jalan **tanpa batas waktu** (`-Seconds 0`), frame gelap (transisi battle) tidak lagi disalahartikan sebagai jendela minimize, dan handle jendela dicari ulang kalau game ditutup/dibuka. |
 | `v2.2` | Jalan di field jadi tap pendek 150 ms (W→S→A→D) supaya karakter bergoyang di tempat, tidak berjalan jauh/masuk portal. Bisa disetel dengan `-StepMs`. |
 | `v2.3` | GUI portable `dw3-farm-gui.exe`: tombol Mulai Farm / Mulai Mancing / Stop, pengaturan tap & durasi, dan aktivitas bot, tanpa `.cmd`. |
+| `v2.4` | GUI dirombak jadi terminal bertema Digimon World 3: panel holo navy, aksen sirkuit cyan, tombol emas, meter HP/DS bersegmen, log aktivitas hidup, ikon taskbar sendiri, dan semua log bot pindah ke `logs\`. |
 
 Ambil versi tertentu dengan `git checkout v2.0`.
 
@@ -48,23 +49,30 @@ judul `DW3 Online`, jadi bisa dijalankan dari mana saja.
    start-farm.cmd 120      :: hanya 120 menit
    ```
 4. Biarkan jendela hitam tetap terbuka. `Ctrl+C` untuk berhenti.
-5. Baris terakhir menampilkan ringkasan; detail ada di `farm-*.log`.
+5. Baris terakhir menampilkan ringkasan; detail ada di `logs\farm-*.log`.
 
 Tidak ada dependensi yang perlu dipasang — cukup PowerShell bawaan Windows.
 
 ## GUI (`dw3-farm-gui.exe`)
 
 Tidak perlu jendela hitam atau `.cmd`: jalankan **`dw3-farm-gui.exe`** (klik dua
-kali). Isinya:
+kali). Jendelanya dibuat seperti terminal Digivice DW3 — panel navy dengan aksen
+sirkuit cyan, tombol aksi emas, meter HP/DS bersegmen, dan log aktivitas yang
+mengikuti bot baris demi baris:
 
-- **Mulai Farm** / **Mulai Mancing** — bot langsung jalan tanpa batas waktu
-- **Stop** — mematikan bot (sama seperti menutup jendela bot)
-- **Panjang tap jalan (ms)** — 150 default; kecilkan kalau karakter masih
-  bergeser, besarkan kalau encounter terlalu jarang (40–400)
-- **Durasi (menit)** — 0 = tanpa batas
-- **Aktivitas bot** — keluaran konsol bot ditampilkan di sini, plus baris log
-  terakhir (HP/DS/aksi) di bawahnya
-- **Folder Log** — membuka folder log di Explorer
+![GUI saat bot jalan](docs/gui-running.png)
+
+Isinya:
+
+- **MULAI FARM / MULAI MANCING** — satu tombol besar; berubah jadi **HENTIKAN
+  BOT** (merah) selama bot jalan, sama seperti menutup jendela bot
+- **FARM / MANCING** — pilih mode sebelum start (segmented control)
+- **TAP JALAN** — slider 40–400 ms, default 150
+- **DURASI** — stepper menit, `∞` = tanpa batas
+- **LOG AKTIVITAS** — keluaran bot (HP/DS, aksi, battle, heal) plus baris
+  "masih berjalan" tiap 15 detik kalau bot sedang sepi
+- **FOLDER LOG** — membuka `logs\` di Explorer
+- Timer sesi, indikator `GAME TERHUBUNG`, dan jumlah aksi/encounter di kartu status
 
 Catatan:
 
@@ -75,6 +83,8 @@ Catatan:
   meleset).
 - Menutup GUI saat bot masih jalan akan menanyakan dulu, lalu mematikan bot.
 - Pengaturan tap & durasi disimpan di `dw3-gui.ini` (dibuat otomatis).
+- Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan), bukan ikon
+  generik Windows.
 - Build ulang exe: `build-gui.cmd` (butuh `csc.exe` .NET Framework 4 bawaan
   Windows, tidak perlu install apa pun).
 
@@ -208,10 +218,12 @@ langka. Penyembuhan tetap lewat Power Charge di luar battle.
 | File | Fungsi |
 |---|---|
 | `dw3-farm-gui.exe` | GUI portable: Mulai Farm/Mancing, Stop, pengaturan tap, aktivitas bot |
+| `dw3-farm.ico` | ikon jendela + taskbar (hexagon DW3), ikut ditanam ke exe |
 | `dw3-farm.ps1` | mesin bot (mode farm & mode mancing) |
 | `start-farm.cmd` | peluncur farm (klik dua kali = tanpa batas, `start-farm.cmd 120` = 120 menit) |
 | `start-farm-fish.cmd` | peluncur farm + mancing (klik dua kali = tanpa batas) |
-| `farm-*.log` | catatan tiap aksi: waktu, hp, ds, panjang nama aksi, hp/ds sesudah aksi |
-| `fish-*.log` | catatan sama untuk mode mancing |
+| `logs/farm-*.log` | catatan tiap aksi: waktu, hp, ds, panjang nama aksi, hp/ds sesudah aksi |
+| `logs/fish-*.log` | catatan sama untuk mode mancing |
 | `gui/Dw3FarmGui.cs` | sumber GUI (C# WinForms) |
 | `build-gui.cmd` | kompilasi ulang `dw3-farm-gui.exe` |
+| `docs/gui-*.png` | tangkapan layar GUI untuk README |

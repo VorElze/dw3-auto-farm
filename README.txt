@@ -14,19 +14,22 @@ CARA PAKAI
   2. Klik dua kali  start-farm.cmd
      atau lewat cmd:  start-farm.cmd 120   (120 menit)
   3. Biarkan jendela hitam tetap terbuka. Tekan Ctrl+C untuk berhenti.
-  4. Baris terakhir menampilkan ringkasan; detail ada di farm-*.log
+  4. Baris terakhir menampilkan ringkasan; detail ada di logs\farm-*.log
 
   TANPA BATAS WAKTU
     GUI (dw3-farm-gui.exe)
       Klik dua kali dw3-farm-gui.exe - tidak perlu jendela hitam/.cmd.
-        Mulai Farm / Mulai Mancing : bot jalan tanpa batas
-        Stop                       : matikan bot
-        Panjang tap jalan (ms)     : 150 default, 40..400
-        Durasi (menit)             : 0 = tanpa batas
-        Aktivitas bot              : output bot + baris log terakhir
-        Folder Log                 : buka folder log
+      Tampilannya seperti terminal Digivice DW3: panel navy, aksen cyan,
+      tombol emas, meter HP/DS bersegmen, log aktivitas hidup.
+        FARM / MANCING             : pilih mode sebelum start
+        TAP JALAN                  : slider 40..400 ms, default 150
+        DURASI                     : stepper menit, "tak hingga" = tanpa batas
+        MULAI ... / HENTIKAN BOT   : satu tombol besar, berubah saat jalan
+        LOG AKTIVITAS              : output bot + baris "masih berjalan"
+        FOLDER LOG                 : buka folder logs\ di Explorer
       dw3-farm-gui.exe harus satu folder dengan dw3-farm.ps1
       (kalau ps1 tidak ada, exe memakai salinan yang ditanam di dalamnya).
+      Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       Build ulang: build-gui.cmd (csc.exe bawaan Windows, tanpa install).
     Klik dua kali start-farm.cmd = jalan TERUS sampai Anda menutup
     jendela bot atau menekan Ctrl+C. (Versi lama berhenti sendiri
@@ -137,11 +140,12 @@ BATASAN
     tidak memuat pendapatan BIT.
 
 FILE
-  dw3-farm-gui.exe   GUI portable (Mulai Farm/Mancing, Stop, aktivitas bot)
+  dw3-farm-gui.exe   GUI portable (Mulai Farm/Mancing, Stop, log aktivitas)
+  dw3-farm.ico       ikon jendela + taskbar, ditanam ke exe
   dw3-farm.ps1       mesin bot (mode farm & mode mancing)
   start-farm.cmd     peluncur farm (klik dua kali = tanpa batas,
                      start-farm.cmd 120 = 120 menit)
   start-farm-fish.cmd peluncur farm + mancing (klik dua kali = tanpa batas)
-  farm-*.log         catatan tiap aksi: waktu, hp, ds, panjang nama aksi,
+  logs\farm-*.log    catatan tiap aksi: waktu, hp, ds, panjang nama aksi,
                      hp/ds sesudah aksi
-  fish-*.log         catatan sama untuk mode mancing
+  logs\fish-*.log    catatan sama untuk mode mancing

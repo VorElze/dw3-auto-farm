@@ -24,7 +24,8 @@ if "%SEC%"=="0" (
 ) else (
   echo Menjalankan auto farm + mancing selama %MIN% menit...
 )
-set LOG=%~dp0fish-%RANDOM%.log
+set LOG=%~dp0logs\fish-%RANDOM%.log
+if not exist "%~dp0logs" mkdir "%~dp0logs"
 echo Log: %LOG%
 echo.
 echo Pastikan ikon kail sudah terlihat di atas digimon Anda.

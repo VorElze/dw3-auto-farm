@@ -19,8 +19,9 @@ $ErrorActionPreference = "Stop"
 # tells you which file is actually running. v1 = farm only, v2 = + fishing and
 # the flee-below-30% rule, v2.1 = -Seconds 0 (unlimited) and dark frames are no
 # longer mistaken for a minimized window, v2.2 = short alternating field taps so
-# the character jitters in place instead of walking into a portal.
-$BotVersion = "2.2"
+# the character jitters in place instead of walking into a portal, v2.3 = the log
+# folder is created on demand so callers can point -LogPath into logs\.
+$BotVersion = "2.3"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -324,6 +325,10 @@ if ($Probe -ne "") {
 
 $h = [F17]::Find("DW3 Online")
 if ($h -eq [IntPtr]::Zero) { "game window not found"; exit 1 }
+$logDir = Split-Path -Parent $LogPath
+if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
+  New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+}
 "hwnd=$h log=$LogPath"
 "dw3-auto-farm v$BotVersion  mode=" + $(if ($Fish) { "FISH (diam di tepi air, cast otomatis)" } else { "FARM (WASD)" }) + `
   "  durasi=" + $(if ($Seconds -le 0) { "tanpa batas (Ctrl+C untuk berhenti)" } else { "$([int]($Seconds/60)) menit" })

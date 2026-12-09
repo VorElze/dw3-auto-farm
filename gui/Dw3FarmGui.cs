@@ -1,11 +1,17 @@
-// GUI for dw3-farm.ps1. Compiles to a single portable exe with build-gui.cmd.
-// It starts and stops the PowerShell bot itself, so no .cmd window is needed:
-// the bot runs hidden and its console output is mirrored into the activity box.
+// GUI for dw3-farm.ps1. Compiles to one portable exe with build-gui.cmd.
+// Art direction: a Digivice field terminal for Digimon World 3 - navy holo
+// panels, cyan circuitry, a gold action key, segmented HP/DS meters and a live
+// activity console. Everything is drawn by hand so the window reads as one
+// screen instead of a pile of stock Windows controls.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
@@ -13,193 +19,384 @@ namespace Dw3FarmGui
 {
   static class Program
   {
+    [DllImport("user32.dll")]
+    private static extern bool SetProcessDPIAware();
+
     [STAThread]
     static void Main()
     {
+      try { SetProcessDPIAware(); } catch { }
       Application.EnableVisualStyles();
       Application.SetCompatibleTextRenderingDefault(false);
+      Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+      Application.ThreadException += delegate(object s, System.Threading.ThreadExceptionEventArgs ev) { MainForm.LogError(ev.Exception); };
       Application.Run(new MainForm());
     }
   }
 
   sealed class MainForm : Form
   {
-    private readonly Label lblStatus;
-    private readonly Label lblDetail;
-    private readonly Label lblLast;
-    private readonly Label lblHint;
-    private readonly NumericUpDown numStep;
-    private readonly NumericUpDown numMinutes;
-    private readonly Button btnFarm;
-    private readonly Button btnFish;
-    private readonly Button btnStop;
-    private readonly Button btnFolder;
-    private readonly TextBox txtOut;
-    private readonly Timer tick;
+    // ------------------------------------------------------------------ palette
+    static readonly Color Bg0 = Color.FromArgb(5, 9, 18);
+    static readonly Color Bg1 = Color.FromArgb(10, 22, 38);
+    static readonly Color Panel0 = Color.FromArgb(16, 32, 53);
+    static readonly Color Panel1 = Color.FromArgb(9, 18, 31);
+    static readonly Color Line = Color.FromArgb(66, 36, 78, 116);
+    static readonly Color Cyan = Color.FromArgb(79, 214, 239);
+    static readonly Color Gold = Color.FromArgb(242, 193, 78);
+    static readonly Color GoldDeep = Color.FromArgb(190, 132, 26);
+    static readonly Color Ink = Color.FromArgb(224, 239, 250);
+    static readonly Color Muted = Color.FromArgb(114, 145, 173);
+    static readonly Color MutedDim = Color.FromArgb(70, 94, 119);
+    static readonly Color Green = Color.FromArgb(78, 226, 155);
+    static readonly Color Blue = Color.FromArgb(84, 168, 255);
+    static readonly Color Red = Color.FromArgb(255, 93, 108);
+    static readonly Color Label = Color.FromArgb(92, 132, 166);
 
-    private Process bot;
-    private DateTime startedAt;
-    private bool fishMode;
-    private string logPath;
+    // ----------------------------------------------------------------- geometry
+    const float DW = 780f, DH = 512f;
+    static readonly RectangleF RStatus = new RectangleF(22, 84, 392, 118);
+    static readonly RectangleF RConfig = new RectangleF(22, 214, 392, 150);
+    static readonly RectangleF RAction = new RectangleF(22, 378, 392, 56);
+    static readonly RectangleF RConsole = new RectangleF(430, 84, 328, 350);
+    static readonly RectangleF RConIn = new RectangleF(440, 118, 308, 272);
+    static readonly RectangleF RSeg = new RectangleF(38, 246, 224, 30);
+    static readonly RectangleF RSlider = new RectangleF(134, 298, 202, 4);
+    static readonly RectangleF RStepMinus = new RectangleF(134, 322, 28, 26);
+    static readonly RectangleF RStepPlus = new RectangleF(218, 322, 28, 26);
+    static readonly RectangleF RFolder = new RectangleF(440, 398, 104, 26);
+    static readonly RectangleF RClose = new RectangleF(734, 20, 24, 24);
+    static readonly RectangleF RMin = new RectangleF(704, 20, 24, 24);
+    static readonly RectangleF RConfirm = new RectangleF(190, 148, 400, 196);
+    static readonly RectangleF RConfirmYes = new RectangleF(206, 292, 176, 36);
+    static readonly RectangleF RConfirmNo = new RectangleF(394, 292, 176, 36);
+
+    // --------------------------------------------------------------------- state
+    Process bot;
+    bool starting;
+    bool running;
+    bool fish;
+    DateTime startedAt;
+    string logPath;
+    string notice = "";
+    DateTime noticeUntil = DateTime.MinValue;
+    string lastEvent = "";
+    int hp = -1, ds = -1;
+    float shownHp = -1f, shownDs = -1f;
+    int encounters, actions;
+    bool gameUp;
+    bool confirmClose, closeAllowed;
+    bool hotAction, pressAction;
+    bool hotFolder, hotClose, hotMin, hotFarm, hotFish;
+    int hotStep = -1;
+    bool draggingStep, hotSlider;
+    int stepMs = 150, minutes = 0;
+    float pulse;
+    DateTime t0 = DateTime.Now;
+    float S = 1f;
+    Bitmap bgCache;
+    Timer tick, anim;
+    int scrollBack;
+    DateTime lastSay = DateTime.Now;
+    const int LineH = 14;
+    const int MaxLines = 600;
+
+    readonly List<string> conText = new List<string>();
+    readonly List<Color> conColor = new List<Color>();
+    readonly List<float> conTime = new List<float>();
+
+    Font fTitle, fSub, fBig, fLabel, fBody, fBodyB, fMono, fMonoB, fNum, fBtn, fTag;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")]
+    static extern bool ReleaseCapture();
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
 
     public MainForm()
     {
-      Text = "DW3 Auto Farm";
-      ClientSize = new Size(478, 452);
-      FormBorderStyle = FormBorderStyle.FixedSingle;
-      MaximizeBox = false;
+      FormBorderStyle = FormBorderStyle.None;
       StartPosition = FormStartPosition.CenterScreen;
-      Font = new Font("Segoe UI", 9F);
-      BackColor = Color.FromArgb(246, 247, 249);
-      FormClosing += OnClosing;
+      Text = "DW3 Auto Farm";
+      DoubleBuffered = true;
+      KeyPreview = true;
+      SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+               ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+      BackColor = Bg0;
 
-      var lblTitle = new Label();
-      lblTitle.Text = "DW3 Auto Farm";
-      lblTitle.Font = new Font("Segoe UI", 14F, FontStyle.Bold);
-      lblTitle.AutoSize = true;
-      lblTitle.Location = new Point(16, 10);
-      Controls.Add(lblTitle);
+      // WinForms falls back to the generic exe icon for borderless forms; use the
+      // embedded DW3 mark explicitly so the taskbar button matches the theme.
+      try
+      {
+        using (Stream st = GetType().Assembly.GetManifestResourceStream("dw3-farm.ico"))
+          if (st != null) Icon = new Icon(st);
+      }
+      catch { }
 
-      lblStatus = new Label();
-      lblStatus.Text = "\u25CF Berhenti";
-      lblStatus.ForeColor = Color.Firebrick;
-      lblStatus.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-      lblStatus.AutoSize = true;
-      lblStatus.Location = new Point(16, 44);
-      Controls.Add(lblStatus);
+      using (Graphics g = CreateGraphics()) S = Math.Max(1f, g.DpiX / 96f);
+      ClientSize = new Size((int)Math.Round(DW * S), (int)Math.Round(DH * S));
 
-      lblDetail = new Label();
-      lblDetail.Text = "Belum jalan.";
-      lblDetail.ForeColor = Color.DimGray;
-      lblDetail.AutoSize = true;
-      lblDetail.Location = new Point(130, 47);
-      Controls.Add(lblDetail);
+      fTitle = Pick(14f, FontStyle.Bold, "Bahnschrift SemiBold", "Segoe UI Semibold", "Segoe UI");
+      fSub = Pick(7.4f, FontStyle.Regular, "Bahnschrift", "Segoe UI");
+      fBig = Pick(17f, FontStyle.Bold, "Bahnschrift SemiBold", "Segoe UI Semibold", "Segoe UI");
+      fLabel = Pick(7.4f, FontStyle.Bold, "Bahnschrift SemiBold", "Segoe UI Semibold", "Segoe UI");
+      fBody = Pick(8.6f, FontStyle.Regular, "Segoe UI");
+      fBodyB = Pick(8.6f, FontStyle.Bold, "Segoe UI Semibold", "Segoe UI");
+      fMono = Pick(8.3f, FontStyle.Regular, "Cascadia Mono", "Consolas");
+      fMonoB = Pick(8.3f, FontStyle.Bold, "Cascadia Mono", "Consolas");
+      fNum = Pick(11f, FontStyle.Bold, "Cascadia Mono", "Consolas");
+      fBtn = Pick(12f, FontStyle.Bold, "Bahnschrift SemiBold", "Segoe UI Semibold", "Segoe UI");
+      fTag = Pick(6.6f, FontStyle.Bold, "Bahnschrift SemiBold", "Segoe UI");
 
-      var box = new GroupBox();
-      box.Text = "Pengaturan";
-      box.Location = new Point(16, 74);
-      box.Size = new Size(446, 108);
-      Controls.Add(box);
-
-      var lblStep = new Label();
-      lblStep.Text = "Panjang tap jalan (ms)";
-      lblStep.AutoSize = true;
-      lblStep.Location = new Point(12, 26);
-      box.Controls.Add(lblStep);
-
-      numStep = new NumericUpDown();
-      numStep.Minimum = 40;
-      numStep.Maximum = 400;
-      numStep.Increment = 10;
-      numStep.Value = 150;
-      numStep.Location = new Point(166, 23);
-      numStep.Size = new Size(64, 23);
-      box.Controls.Add(numStep);
-
-      var lblStepHint = new Label();
-      lblStepHint.Text = "kecil = makin diam di tempat";
-      lblStepHint.ForeColor = Color.DimGray;
-      lblStepHint.AutoSize = true;
-      lblStepHint.Location = new Point(238, 26);
-      box.Controls.Add(lblStepHint);
-
-      var lblMin = new Label();
-      lblMin.Text = "Durasi (menit, 0 = tanpa batas)";
-      lblMin.AutoSize = true;
-      lblMin.Location = new Point(12, 58);
-      box.Controls.Add(lblMin);
-
-      numMinutes = new NumericUpDown();
-      numMinutes.Minimum = 0;
-      numMinutes.Maximum = 1440;
-      numMinutes.Value = 0;
-      numMinutes.Location = new Point(196, 55);
-      numMinutes.Size = new Size(64, 23);
-      box.Controls.Add(numMinutes);
-
-      lblHint = new Label();
-      lblHint.Text = "Mode mancing: karakter harus sudah berdiri di tepi air.";
-      lblHint.ForeColor = Color.DimGray;
-      lblHint.AutoSize = true;
-      lblHint.Location = new Point(12, 84);
-      box.Controls.Add(lblHint);
-
-      btnFarm = new Button();
-      btnFarm.Text = "Mulai Farm";
-      btnFarm.Location = new Point(16, 192);
-      btnFarm.Size = new Size(112, 30);
-      btnFarm.Click += delegate { StartBot(false); };
-      Controls.Add(btnFarm);
-
-      btnFish = new Button();
-      btnFish.Text = "Mulai Mancing";
-      btnFish.Location = new Point(134, 192);
-      btnFish.Size = new Size(120, 30);
-      btnFish.Click += delegate { StartBot(true); };
-      Controls.Add(btnFish);
-
-      btnStop = new Button();
-      btnStop.Text = "Stop";
-      btnStop.Location = new Point(260, 192);
-      btnStop.Size = new Size(96, 30);
-      btnStop.Enabled = false;
-      btnStop.Click += delegate { StopBot(); };
-      Controls.Add(btnStop);
-
-      btnFolder = new Button();
-      btnFolder.Text = "Folder Log";
-      btnFolder.Location = new Point(362, 192);
-      btnFolder.Size = new Size(100, 30);
-      btnFolder.Click += delegate { OpenLogFolder(); };
-      Controls.Add(btnFolder);
-
-      var lblAct = new Label();
-      lblAct.Text = "Aktivitas bot";
-      lblAct.AutoSize = true;
-      lblAct.Location = new Point(16, 232);
-      Controls.Add(lblAct);
-
-      txtOut = new TextBox();
-      txtOut.Multiline = true;
-      txtOut.ReadOnly = true;
-      txtOut.ScrollBars = ScrollBars.Vertical;
-      txtOut.BackColor = Color.White;
-      txtOut.Font = new Font("Consolas", 8.25F);
-      txtOut.Location = new Point(16, 252);
-      txtOut.Size = new Size(446, 158);
-      Controls.Add(txtOut);
-
-      lblLast = new Label();
-      lblLast.Text = "";
-      lblLast.ForeColor = Color.DimGray;
-      lblLast.AutoEllipsis = true;
-      lblLast.AutoSize = false;
-      lblLast.Location = new Point(16, 418);
-      lblLast.Size = new Size(446, 18);
-      Controls.Add(lblLast);
+      LoadSettings();
 
       tick = new Timer();
       tick.Interval = 1000;
       tick.Tick += delegate { OnTick(); };
       tick.Start();
 
-      LoadSettings();
+      anim = new Timer();
+      anim.Interval = 70;
+      anim.Tick += delegate { OnAnim(); };
+      anim.Start();
+
+      Shown += delegate
+      {
+        int pref = 2; // DWMWCP_ROUND
+        try { DwmSetWindowAttribute(Handle, 33, ref pref, 4); } catch { }
+        gameUp = FindWindow(null, "DW3 Online") != IntPtr.Zero;
+      };
     }
 
-    private bool Running
+    // -------------------------------------------------------------------- fonts
+    static Font Pick(float size, FontStyle style, params string[] names)
     {
-      get { return bot != null && !bot.HasExited; }
+      foreach (string n in names)
+      {
+        try
+        {
+          Font f = new Font(n, size, style, GraphicsUnit.Point);
+          if (string.Equals(f.FontFamily.Name, n, StringComparison.OrdinalIgnoreCase)) return f;
+          f.Dispose();
+        }
+        catch { }
+      }
+      return new Font("Segoe UI", size, style, GraphicsUnit.Point);
     }
 
-    private string ExeDir
+    bool Busy { get { return bot != null && !bot.HasExited; } }
+
+    // -------------------------------------------------------------------- state
+    void OnTick()
     {
-      get { return Path.GetDirectoryName(Application.ExecutablePath); }
+      bool was = running;
+      running = Busy;
+      if (was && !running) OnBotExit();
+      gameUp = FindWindow(null, "DW3 Online") != IntPtr.Zero;
+      if (running && (DateTime.Now - lastSay).TotalSeconds >= 15)
+      {
+        TimeSpan et = DateTime.Now - startedAt;
+        lastSay = DateTime.Now;
+        Say(".. masih berjalan " + et.ToString(@"hh\:mm\:ss") +
+            (hp >= 0 ? "  hp=" + hp + "%" : ""), Color.FromArgb(130, MutedDim));
+        Invalidate();
+      }
+      if (notice.Length > 0 && DateTime.Now > noticeUntil) notice = "";
+      Invalidate();
     }
 
-    // Prefer the script next to the exe (or one level up when built inside the
-    // repo) so editing dw3-farm.ps1 needs no rebuild. Fall back to the copy
-    // embedded in this exe, which keeps the exe itself portable on its own.
-    private static string ScriptPath()
+    void OnAnim()
+    {
+      pulse = (float)(((DateTime.Now - t0).TotalMilliseconds % 1500.0) / 1500.0);
+      bool need = running || pressAction || draggingStep;
+      if (shownHp >= 0 && hp >= 0 && Math.Abs(shownHp - hp) > 0.4f)
+      { shownHp += (hp - shownHp) * 0.3f; need = true; }
+      if (shownDs >= 0 && ds >= 0 && Math.Abs(shownDs - ds) > 0.4f)
+      { shownDs += (ds - shownDs) * 0.3f; need = true; }
+      if (need) Invalidate();
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+      try { PaintAll(e.Graphics); }
+      catch (Exception ex) { LogError(ex); }
+    }
+
+    void PaintAll(Graphics g)
+    {
+      if (bgCache == null || bgCache.Width != ClientSize.Width || bgCache.Height != ClientSize.Height)
+        BuildBackground();
+      g.DrawImageUnscaled(bgCache, 0, 0);
+
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+      g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+      g.ScaleTransform(S, S);
+
+      DrawHeader(g);
+      DrawStatus(g);
+      DrawConfig(g);
+      DrawAction(g);
+      DrawConsole(g);
+      DrawFooter(g);
+      if (confirmClose) DrawConfirm(g);
+    }
+
+    // ------------------------------------------------------------------- closing
+    void RequestClose()
+    {
+      if (Busy) { confirmClose = true; Invalidate(); return; }
+      closeAllowed = true;
+      Close();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+      if (Busy && !closeAllowed) { e.Cancel = true; confirmClose = true; Invalidate(); return; }
+      SaveSettings();
+      tick.Stop(); anim.Stop();
+      if (bgCache != null) bgCache.Dispose();
+      base.OnFormClosing(e);
+    }
+
+    // ------------------------------------------------------------------ keyboard
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+      if (confirmClose)
+      {
+        if (keyData == Keys.Enter) { StopBot(); closeAllowed = true; Close(); return true; }
+        if (keyData == Keys.Escape) { confirmClose = false; Invalidate(); return true; }
+        return true;
+      }
+      if (keyData == Keys.Enter) { Toggle(); return true; }
+      if (keyData == Keys.Escape) { RequestClose(); return true; }
+      if (keyData == Keys.D1 || keyData == Keys.NumPad1) { if (!running) { fish = false; SaveSettings(); Invalidate(); } return true; }
+      if (keyData == Keys.D2 || keyData == Keys.NumPad2) { if (!running) { fish = true; SaveSettings(); Invalidate(); } return true; }
+      if (keyData == Keys.Left) { if (!running) { SetStep(stepMs - 10); return true; } }
+      if (keyData == Keys.Right) { if (!running) { SetStep(stepMs + 10); return true; } }
+      return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    // --------------------------------------------------------------------- mouse
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+      PointF p = new PointF(e.X / S, e.Y / S);
+      if (confirmClose)
+      {
+        if (RConfirmYes.Contains(p)) { StopBot(); closeAllowed = true; Close(); }
+        else if (RConfirmNo.Contains(p)) { confirmClose = false; Invalidate(); }
+        return;
+      }
+      if (RClose.Contains(p)) { RequestClose(); return; }
+      if (RMin.Contains(p)) { WindowState = FormWindowState.Minimized; return; }
+      if (RFolder.Contains(p)) { OpenFolder(); return; }
+
+      if (!running)
+      {
+        if (RStepMinus.Contains(p)) { SetStep(stepMs - 10); return; }
+        if (RStepPlus.Contains(p)) { SetStep(stepMs + 10); return; }
+        RectangleF hit = RSlider;
+        hit.Y -= 9; hit.Height += 18;
+        if (hit.Contains(p)) { draggingStep = true; SetStepFromX(p.X); return; }
+        RectangleF sf = new RectangleF(RSeg.X, RSeg.Y, RSeg.Width / 2, RSeg.Height);
+        RectangleF sfi = new RectangleF(RSeg.X + RSeg.Width / 2, RSeg.Y, RSeg.Width / 2, RSeg.Height);
+        if (sf.Contains(p)) { fish = false; SaveSettings(); Invalidate(); return; }
+        if (sfi.Contains(p)) { fish = true; SaveSettings(); Invalidate(); return; }
+      }
+
+      if (RAction.Contains(p)) { pressAction = true; Invalidate(); return; }
+      if (p.Y < 72)
+      {
+        ReleaseCapture();
+        SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
+      }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+      PointF p = new PointF(e.X / S, e.Y / S);
+      if (draggingStep) { draggingStep = false; SaveSettings(); Invalidate(); }
+      if (pressAction)
+      {
+        pressAction = false;
+        if (RAction.Contains(p)) Toggle();
+        Invalidate();
+      }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+      PointF p = new PointF(e.X / S, e.Y / S);
+      if (draggingStep) { SetStepFromX(p.X); return; }
+
+      bool a = RAction.Contains(p);
+      bool f = RFolder.Contains(p);
+      bool c = RClose.Contains(p);
+      bool m = RMin.Contains(p);
+      bool sf = !running && new RectangleF(RSeg.X, RSeg.Y, RSeg.Width / 2, RSeg.Height).Contains(p);
+      bool sfi = !running && new RectangleF(RSeg.X + RSeg.Width / 2, RSeg.Y, RSeg.Width / 2, RSeg.Height).Contains(p);
+      bool sl = !running && new RectangleF(RSlider.X - 4, RSlider.Y - 9, RSlider.Width + 8, 18).Contains(p);
+      int st = !running && RStepMinus.Contains(p) ? 0 : (!running && RStepPlus.Contains(p) ? 1 : -1);
+
+      if (a != hotAction || f != hotFolder || c != hotClose || m != hotMin || sf != hotFarm ||
+          sfi != hotFish || sl != hotSlider || st != hotStep)
+      {
+        hotAction = a; hotFolder = f; hotClose = c; hotMin = m;
+        hotFarm = sf; hotFish = sfi; hotSlider = sl; hotStep = st;
+        Cursor = (a || f || c || m || sf || sfi || sl || st >= 0) ? Cursors.Hand : Cursors.Default;
+        Invalidate();
+      }
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+      if (hotAction || hotFolder || hotClose || hotMin || hotFarm || hotFish || hotSlider || hotStep >= 0)
+      {
+        hotAction = hotFolder = hotClose = hotMin = hotFarm = hotFish = hotSlider = false;
+        hotStep = -1;
+        Cursor = Cursors.Default;
+        Invalidate();
+      }
+      base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+      PointF p = new PointF(e.X / S, e.Y / S);
+      if (RConIn.Contains(p))
+      {
+        int max = Math.Max(0, conText.Count - 4);
+        scrollBack += e.Delta > 0 ? 3 : -3;
+        if (scrollBack < 0) scrollBack = 0;
+        if (scrollBack > max) scrollBack = max;
+        Invalidate();
+      }
+    }
+
+    void SetStepFromX(float x)
+    {
+      float t = (x - RSlider.X) / RSlider.Width;
+      if (t < 0) t = 0; if (t > 1) t = 1;
+      SetStep(40 + (int)Math.Round(t * 36) * 10);
+    }
+
+    void SetStep(int v)
+    {
+      if (v < 40) v = 40;
+      if (v > 400) v = 400;
+      v = (v / 10) * 10;
+      if (v == stepMs) return;
+      stepMs = v;
+      SaveSettings();
+      Invalidate();
+    }
+
+    // ----------------------------------------------------------------------- bot
+    string ScriptPath()
     {
       string dir = Path.GetDirectoryName(Application.ExecutablePath);
       string[] candidates = new string[]
@@ -207,10 +404,7 @@ namespace Dw3FarmGui
         Path.Combine(dir, "dw3-farm.ps1"),
         Path.Combine(Path.Combine(dir, ".."), "dw3-farm.ps1")
       };
-      foreach (string c in candidates)
-      {
-        if (File.Exists(c)) return Path.GetFullPath(c);
-      }
+      foreach (string c in candidates) if (File.Exists(c)) return Path.GetFullPath(c);
 
       Assembly asm = Assembly.GetExecutingAssembly();
       using (Stream s = asm.GetManifestResourceStream("dw3-farm.ps1"))
@@ -219,43 +413,41 @@ namespace Dw3FarmGui
         string tmp = Path.Combine(Path.GetTempPath(), "dw3-auto-farm");
         Directory.CreateDirectory(tmp);
         string p = Path.Combine(tmp, "dw3-farm.ps1");
-        using (FileStream f = File.Create(p)) { s.CopyTo(f); }
+        using (FileStream f = File.Create(p)) s.CopyTo(f);
         return p;
       }
     }
 
-    private void StartBot(bool fish)
+    void Toggle() { if (Busy) StopBot(); else StartBot(); }
+
+    void StartBot()
     {
-      if (Running) return;
-      if (RunningProcessOutsideGui())
+      if (Busy || starting) return;
+      if (OtherBotRunning())
       {
-        MessageBox.Show(this,
-          "Sudah ada bot dw3-farm.ps1 yang jalan di luar GUI ini.\r\n" +
-          "Tutup dulu (Ctrl+C di jendelanya), karena dua bot sekaligus membuat\r\n" +
-          "slot perintah meleset.",
-          "Bot lain masih jalan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        Notify("Bot lain masih jalan. Tutup dulu jendelanya.");
+        Say("BATAL: bot lain masih jalan", Red);
         return;
       }
-
       string script = ScriptPath();
       if (script == null)
       {
-        MessageBox.Show(this,
-          "dw3-farm.ps1 tidak ditemukan di folder exe.\r\n" +
-          "Taruh dw3-farm-gui.exe satu folder dengan dw3-farm.ps1.",
-          "Skrip tidak ada", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        Notify("dw3-farm.ps1 tidak ditemukan di folder exe.");
         return;
       }
 
-      int minutes = (int)numMinutes.Value;
-      int seconds = minutes <= 0 ? 0 : minutes * 60;
+      starting = true;
       string dir = Path.GetDirectoryName(script);
-      logPath = Path.Combine(dir, (fish ? "fish-" : "farm-") + DateTime.Now.ToString("HHmmss") + ".log");
+      int secs = minutes <= 0 ? 0 : minutes * 60;
+      // Logs live in their own folder so the bot folder stays readable.
+      string logDir = Path.Combine(dir, "logs");
+      try { Directory.CreateDirectory(logDir); } catch { logDir = dir; }
+      logPath = Path.Combine(logDir, (fish ? "fish-" : "farm-") + DateTime.Now.ToString("HHmmss") + ".log");
 
       StringBuilder a = new StringBuilder();
       a.Append("-NoProfile -ExecutionPolicy Bypass -File \"").Append(script).Append("\"");
-      a.Append(" -Seconds ").Append(seconds);
-      a.Append(" -StepMs ").Append((int)numStep.Value);
+      a.Append(" -Seconds ").Append(secs);
+      a.Append(" -StepMs ").Append(stepMs);
       a.Append(" -LogPath \"").Append(logPath).Append("\"");
       if (fish) a.Append(" -Fish");
 
@@ -265,13 +457,14 @@ namespace Dw3FarmGui
       psi.RedirectStandardOutput = true;
       psi.RedirectStandardError = true;
       psi.WorkingDirectory = dir;
+      psi.StandardOutputEncoding = Encoding.UTF8;
+      psi.StandardErrorEncoding = Encoding.UTF8;
 
       bot = new Process();
       bot.StartInfo = psi;
       bot.EnableRaisingEvents = true;
-      bot.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { Append(e.Data); };
-      bot.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { Append("ERR " + e.Data); };
-      bot.Exited += delegate { BeginInvoke((Action)OnBotExit); };
+      bot.OutputDataReceived += delegate(object s, DataReceivedEventArgs ev) { if (ev.Data != null) BeginInvoke((Action<string>)Feed, ev.Data); };
+      bot.ErrorDataReceived += delegate(object s, DataReceivedEventArgs ev) { if (ev.Data != null) BeginInvoke((Action<string>)(x => Feed("ERR " + x)), ev.Data); };
 
       try
       {
@@ -281,134 +474,54 @@ namespace Dw3FarmGui
       }
       catch (Exception ex)
       {
-        MessageBox.Show(this, "Gagal menjalankan PowerShell:\r\n" + ex.Message,
-          "Gagal start", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        bot = null;
+        bot = null; starting = false;
+        Notify("Gagal menjalankan PowerShell: " + ex.Message);
         return;
       }
 
+      starting = false;
       startedAt = DateTime.Now;
-      fishMode = fish;
-      txtOut.Clear();
-      Append("menjalankan: powershell " + a.ToString());
-      SetRunning(true);
+      running = true;
+      hp = ds = -1; shownHp = shownDs = -1;
+      encounters = 0; actions = 0;
+      lastEvent = "";
+      scrollBack = 0;
+      lastSay = DateTime.Now;
+      conText.Clear(); conColor.Clear(); conTime.Clear();
+      Say("menghubungkan ke " + Path.GetFileName(script) + " ...", Cyan);
+      Say((fish ? "MODE MANCING" : "MODE FARM") + "  tap=" + stepMs + "ms  durasi=" +
+          (secs == 0 ? "TANPA BATAS" : minutes + " menit"), Gold);
+      if (!gameUp) Say("jendela DW3 Online belum terlihat, bot akan menunggu", Red);
+      Invalidate();
     }
 
-    private void StopBot()
+    void StopBot()
     {
       if (bot == null) return;
       try
       {
-        if (!bot.HasExited)
-        {
-          bot.Kill();
-          bot.WaitForExit(4000);
-        }
+        if (!bot.HasExited) { bot.Kill(); bot.WaitForExit(4000); }
       }
       catch { }
-      Append("bot dihentikan.");
-      SetRunning(false);
-      lblDetail.Text = "Berhenti (dihentikan dari GUI).";
+      Say("bot dihentikan dari terminal", Red);
+      running = false;
+      shownHp = shownDs = -1;
+      bot = null;
+      Invalidate();
     }
 
-    private void OnBotExit()
+    void OnBotExit()
     {
-      int code = -1;
-      try { code = bot.ExitCode; } catch { }
-      SetRunning(false);
-      lblDetail.Text = "Selesai (exit " + code + "). Lihat log: " + Path.GetFileName(logPath);
+      int code = 0;
+      try { if (bot != null) code = bot.ExitCode; } catch { }
+      if (code == 0) Say("sesi selesai (exit 0)", Green);
+      else { Say("bot berhenti tak terduga (exit " + code + ")", Red); Notify("Bot berhenti (exit " + code + "). Lihat log."); }
+      shownHp = shownDs = -1;
+      hp = ds = -1;
+      bot = null;
     }
 
-    private void SetRunning(bool on)
-    {
-      btnFarm.Enabled = !on;
-      btnFish.Enabled = !on;
-      numStep.Enabled = !on;
-      numMinutes.Enabled = !on;
-      btnStop.Enabled = on;
-      if (on)
-      {
-        lblStatus.ForeColor = Color.SeaGreen;
-        lblStatus.Text = "\u25CF Jalan (" + (fishMode ? "mancing" : "farm") + ")";
-      }
-      else
-      {
-        lblStatus.ForeColor = Color.Firebrick;
-        lblStatus.Text = "\u25CF Berhenti";
-        bot = null;
-      }
-    }
-
-    private void OnTick()
-    {
-      if (Running)
-      {
-        TimeSpan t = DateTime.Now - startedAt;
-        lblDetail.Text = "PID " + bot.Id + "  \u00B7  " + t.ToString(@"hh\:mm\:ss") +
-          "  \u00B7  " + Path.GetFileName(logPath);
-        LastLogLine();
-      }
-    }
-
-    private void LastLogLine()
-    {
-      if (logPath == null) return;
-      try
-      {
-        if (!File.Exists(logPath)) return;
-        using (FileStream fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-        using (StreamReader sr = new StreamReader(fs))
-        {
-          string line, last = null;
-          while ((line = sr.ReadLine()) != null)
-          {
-            if (line.Length > 0) last = line;
-          }
-          if (last != null && last.StartsWith("time,") == false)
-          {
-            lblLast.Text = last;
-          }
-        }
-      }
-      catch { }
-    }
-
-    private void Append(string line)
-    {
-      if (line == null) return;
-      if (IsDisposed) return;
-      if (InvokeRequired) { BeginInvoke((Action<string>)Append, line); return; }
-      txtOut.AppendText(line + "\r\n");
-      if (txtOut.Lines.Length > 400)
-      {
-        string[] keep = txtOut.Lines;
-        txtOut.Lines = null;
-        txtOut.Lines = keep;
-        int drop = keep.Length - 400;
-        string[] slice = new string[keep.Length - drop];
-        Array.Copy(keep, drop, slice, 0, slice.Length);
-        txtOut.Lines = slice;
-      }
-      txtOut.SelectionStart = txtOut.TextLength;
-      txtOut.ScrollToCaret();
-    }
-
-    private void OpenLogFolder()
-    {
-      try
-      {
-        string dir = ExeDir;
-        string script = ScriptPath();
-        if (script != null) dir = Path.GetDirectoryName(script);
-        if (logPath != null && File.Exists(logPath))
-          Process.Start("explorer.exe", "/select,\"" + logPath + "\"");
-        else
-          Process.Start("explorer.exe", "\"" + dir + "\"");
-      }
-      catch { }
-    }
-
-    private static bool RunningProcessOutsideGui()
+    static bool OtherBotRunning()
     {
       try
       {
@@ -416,9 +529,12 @@ namespace Dw3FarmGui
         {
           try
           {
-            string cmd = GetCommandLine(p.Id);
-            if (cmd != null && cmd.IndexOf("dw3-farm.ps1", StringComparison.OrdinalIgnoreCase) >= 0)
-              return true;
+            using (System.Management.ManagementObject mo = new System.Management.ManagementObject("Win32_Process.Handle='" + p.Id + "'"))
+            {
+              object cmd = mo["CommandLine"];
+              if (cmd != null && cmd.ToString().IndexOf("dw3-farm.ps1", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            }
           }
           catch { }
         }
@@ -427,27 +543,93 @@ namespace Dw3FarmGui
       return false;
     }
 
-    // WMI keeps the full command line of another process; Process.MainModule
-    // does not expose arguments and throws for processes we cannot open.
-    private static string GetCommandLine(int pid)
+    void OpenFolder()
     {
       try
       {
-        using (System.Management.ManagementObject mo = new System.Management.ManagementObject(
-          "Win32_Process.Handle='" + pid + "'"))
-        {
-          if (mo["CommandLine"] == null) return null;
-          return mo["CommandLine"].ToString();
-        }
+        string script = ScriptPath();
+        string dir = script != null ? Path.GetDirectoryName(script) : Path.GetDirectoryName(Application.ExecutablePath);
+        string logDir = Path.Combine(dir, "logs");
+        if (logPath != null && File.Exists(logPath))
+          Process.Start("explorer.exe", "/select,\"" + logPath + "\"");
+        else if (Directory.Exists(logDir))
+          Process.Start("explorer.exe", "\"" + logDir + "\"");
+        else
+          Process.Start("explorer.exe", "\"" + dir + "\"");
       }
-      catch { return null; }
+      catch { }
     }
 
-    private void LoadSettings()
+    // -------------------------------------------------------------------- console
+    void Say(string line, Color c)
+    {
+      lastSay = DateTime.Now;
+      conText.Add(line);
+      conColor.Add(c);
+      conTime.Add((float)(DateTime.Now - t0).TotalSeconds);
+      while (conText.Count > MaxLines)
+      {
+        conText.RemoveAt(0); conColor.RemoveAt(0); conTime.RemoveAt(0);
+        if (scrollBack > 0) scrollBack--;
+      }
+      if (scrollBack < 3) scrollBack = 0;
+    }
+
+    void Feed(string line)
+    {
+      Color c = Ink;
+      if (line.IndexOf("ERR", StringComparison.OrdinalIgnoreCase) >= 0 ||
+          line.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0) c = Red;
+      else if (line.IndexOf("BATTLE", StringComparison.OrdinalIgnoreCase) >= 0) c = Gold;
+      else if (line.IndexOf("FISH", StringComparison.OrdinalIgnoreCase) >= 0) c = Cyan;
+      else if (line.IndexOf("heal", StringComparison.OrdinalIgnoreCase) >= 0) c = Green;
+
+      if (line.IndexOf("BATTLE", StringComparison.OrdinalIgnoreCase) >= 0) encounters++;
+      if (line.Length > 8 && line[2] == ':' && line[5] == ':' && char.IsDigit(line[0])) { actions++; lastEvent = line; }
+
+      int v;
+      if (TryInt(line, "hp2=", out v) && v >= 0) { hp = v; shownHp = shownHp < 0 ? v : shownHp; }
+      else if (TryInt(line, "hp=", out v) && v >= 0) { hp = v; shownHp = shownHp < 0 ? v : shownHp; }
+      if (TryInt(line, "ds2=", out v) && v >= 0) { ds = v; shownDs = shownDs < 0 ? v : shownDs; }
+      else if (TryInt(line, "ds=", out v) && v >= 0) { ds = v; shownDs = shownDs < 0 ? v : shownDs; }
+
+      if (line.IndexOf("hp=-1", StringComparison.OrdinalIgnoreCase) >= 0) hp = -1;
+      if (line.IndexOf("ds=-1", StringComparison.OrdinalIgnoreCase) >= 0) ds = -1;
+
+      if (line.Length > 40) line = line.Substring(0, 39) + "\u2026";
+      if (line.StartsWith("hwnd=") || line.StartsWith("window=") || line.StartsWith("dw3-auto-farm v")) return;
+      Say(line, c);
+      Invalidate();
+    }
+
+    // The console is fed by stdout; when the bot has nothing to say for a while
+    // OnTick drops a quiet heartbeat so the panel never looks frozen.
+    static bool TryInt(string s, string key, out int value)
+    {
+      value = -1;
+      int i = s.IndexOf(key, StringComparison.OrdinalIgnoreCase);
+      if (i < 0) return false;
+      i += key.Length;
+      int j = i;
+      while (j < s.Length && s[j] >= '0' && s[j] <= '9') j++;
+      if (j == i) return false;
+      int.TryParse(s.Substring(i, j - i), out value);
+      return true;
+    }
+
+    void Notify(string text)
+    {
+      notice = text;
+      noticeUntil = DateTime.Now.AddSeconds(8);
+      Invalidate();
+    }
+
+    // ------------------------------------------------------------------- settings
+    void LoadSettings()
     {
       try
       {
-        string ini = Path.Combine(ExeDir, "dw3-gui.ini");
+        string ini = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "dw3-gui.ini");
         if (!File.Exists(ini)) return;
         foreach (string raw in File.ReadAllLines(ini))
         {
@@ -455,35 +637,716 @@ namespace Dw3FarmGui
           if (kv.Length != 2) continue;
           int v;
           if (!int.TryParse(kv[1].Trim(), out v)) continue;
-          if (kv[0].Trim() == "StepMs" && v >= 40 && v <= 400) numStep.Value = v;
-          if (kv[0].Trim() == "Minutes" && v >= 0 && v <= 1440) numMinutes.Value = v;
+          string k = kv[0].Trim();
+          if (k == "StepMs" && v >= 40 && v <= 400) stepMs = v;
+          if (k == "Minutes" && v >= 0 && v <= 1440) minutes = v;
+          if (k == "Fish") fish = v != 0;
         }
       }
       catch { }
     }
 
-    private void SaveSettings()
+    void SaveSettings()
     {
       try
       {
-        string ini = Path.Combine(ExeDir, "dw3-gui.ini");
-        File.WriteAllText(ini, "StepMs=" + (int)numStep.Value + "\r\nMinutes=" + (int)numMinutes.Value + "\r\n");
+        string ini = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "dw3-gui.ini");
+        File.WriteAllText(ini, "StepMs=" + stepMs + "\r\nMinutes=" + minutes + "\r\nFish=" + (fish ? 1 : 0) + "\r\n");
       }
       catch { }
     }
 
-    private void OnClosing(object sender, FormClosingEventArgs e)
+    // ----------------------------------------------------------------- background
+    void BuildBackground()
     {
-      SaveSettings();
-      tick.Stop();
-      if (Running)
+      int w = Math.Max(1, ClientSize.Width), h = Math.Max(1, ClientSize.Height);
+      if (bgCache != null) bgCache.Dispose();
+      bgCache = new Bitmap(w, h);
+      using (Graphics g = Graphics.FromImage(bgCache))
+      using (Graphics gg = Graphics.FromImage(bgCache))
       {
-        DialogResult r = MessageBox.Show(this,
-          "Bot masih jalan. Hentikan dan tutup?",
-          "DW3 Auto Farm", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-        if (r != DialogResult.Yes) { e.Cancel = true; tick.Start(); return; }
-        StopBot();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.ScaleTransform(S, S);
+
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(0, 0, DW, DH), Bg1, Bg0, 90f))
+          g.FillRectangle(b, 0, 0, DW, DH);
+
+        // cyan bloom behind the emblem, warm bloom behind the action key
+        Bloom(g, new PointF(78, 26), 230, Cyan, 26);
+        Bloom(g, new PointF(210, 420), 300, Gold, 14);
+        Bloom(g, new PointF(560, 210), 330, Cyan, 10);
+
+        // engineering grid
+        using (Pen p = new Pen(Color.FromArgb(7, 120, 190, 230), 1f))
+        {
+          for (float x = 0; x < DW; x += 40) g.DrawLine(p, x, 0, x, DH);
+          for (float y = 0; y < DH; y += 40) g.DrawLine(p, 0, y, DW, y);
+        }
+        // crt scanlines
+        using (Pen p = new Pen(Color.FromArgb(10, 0, 0, 0), 1f))
+          for (float y = 0; y < DH; y += 3) g.DrawLine(p, 0, y, DW, y);
+
+        // darkened edges
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(0, 0, DW, DH), Color.FromArgb(120, 0, 0, 0), Color.Transparent, 45f))
+          g.FillRectangle(b, 0, 0, DW, DH);
       }
     }
+
+    static void Bloom(Graphics g, PointF c, float r, Color col, int alpha)
+    {
+      using (GraphicsPath p = new GraphicsPath())
+      {
+        p.AddEllipse(c.X - r, c.Y - r, r * 2, r * 2);
+        using (PathGradientBrush b = new PathGradientBrush(p))
+        {
+          b.CenterColor = Color.FromArgb(alpha, col);
+          b.SurroundColors = new Color[] { Color.FromArgb(0, col) };
+          g.FillPath(b, p);
+        }
+      }
+    }
+
+    static string lastErr = "";
+    internal static void LogError(Exception ex)
+    {
+      try
+      {
+        string s = DateTime.Now.ToString("s") + "  " + ex.GetType().Name + ": " + ex.Message +
+                   "\r\n" + ex.StackTrace;
+        if (s == lastErr) return;
+        lastErr = s;
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "dw3-gui-error.log"), s + "\r\n\r\n");
+      }
+      catch { }
+    }
+
+    // ------------------------------------------------------------------- helpers
+    static GraphicsPath Round(RectangleF r, float rad)
+    {
+      float d = Math.Min(rad * 2f, Math.Min(r.Width, r.Height));
+      GraphicsPath p = new GraphicsPath();
+      p.AddArc(r.X, r.Y, d, d, 180, 90);
+      p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+      p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+      p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+      p.CloseFigure();
+      return p;
+    }
+
+    static void FillRound(Graphics g, RectangleF r, float rad, Color c)
+    {
+      using (GraphicsPath p = Round(r, rad))
+      using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, p);
+    }
+
+    static void StrokeRound(Graphics g, RectangleF r, float rad, Color c, float w)
+    {
+      using (GraphicsPath p = Round(r, rad))
+      using (Pen pen = new Pen(c, w)) g.DrawPath(pen, p);
+    }
+
+    static void Diamond(Graphics g, float cx, float cy, float r, Color c)
+    {
+      using (SolidBrush b = new SolidBrush(c))
+        g.FillPolygon(b, new PointF[] {
+          new PointF(cx, cy - r), new PointF(cx + r, cy),
+          new PointF(cx, cy + r), new PointF(cx - r, cy) });
+    }
+
+    // Infinity is drawn as two rings: the mono face has no U+221E glyph.
+    static void InfinityMark(Graphics g, float cx, float cy, float r, Color c)
+    {
+      using (Pen p = new Pen(c, 1.3f))
+      {
+        g.DrawEllipse(p, cx - r, cy - r * 0.62f, r * 0.98f, r * 1.24f);
+        g.DrawEllipse(p, cx, cy - r * 0.62f, r * 0.98f, r * 1.24f);
+      }
+    }
+
+    // Alpha from a computed value; nylon-pulse maths can dip under zero and
+    // Color.FromArgb throws on that.
+    static int Al(float f)
+    {
+      int v = (int)f;
+      return v < 0 ? 0 : (v > 255 ? 255 : v);
+    }
+
+    static float Advance(Graphics g, char ch, Font f, float track)
+    {
+      if (ch == ' ')
+      {
+        float a = g.MeasureString("A A", f, PointF.Empty, StringFormat.GenericTypographic).Width;
+        float b = g.MeasureString("AA", f, PointF.Empty, StringFormat.GenericTypographic).Width;
+        return (a - b) + track;
+      }
+      return g.MeasureString(ch.ToString(), f, PointF.Empty, StringFormat.GenericTypographic).Width + track;
+    }
+
+    static float TrackWidth(Graphics g, string s, Font f, float track)
+    {
+      if (s.Length == 0) return 0;
+      float w = 0;
+      foreach (char ch in s) w += Advance(g, ch, f, track);
+      return w - track;
+    }
+
+    static void Txt(Graphics g, string s, Font f, Color c, float x, float y)
+    {
+      using (SolidBrush b = new SolidBrush(c)) g.DrawString(s, f, b, x, y, StringFormat.GenericTypographic);
+    }
+
+    static void TxtR(Graphics g, string s, Font f, Color c, float right, float y)
+    {
+      float w = g.MeasureString(s, f, PointF.Empty, StringFormat.GenericTypographic).Width;
+      Txt(g, s, f, c, right - w, y);
+    }
+
+    static void TxtC(Graphics g, string s, Font f, Color c, RectangleF box, float dy)
+    {
+      float w = g.MeasureString(s, f, PointF.Empty, StringFormat.GenericTypographic).Width;
+      float h = f.GetHeight(g);
+      Txt(g, s, f, c, box.X + (box.Width - w) / 2f, box.Y + (box.Height - h) / 2f + dy);
+    }
+
+    static void TxtT(Graphics g, string s, Font f, Color c, float x, float y, float track)
+    {
+      using (SolidBrush b = new SolidBrush(c))
+      {
+        float cx = x;
+        foreach (char ch in s)
+        {
+          string t = ch.ToString();
+          g.DrawString(t, f, b, cx, y, StringFormat.GenericTypographic);
+          cx += Advance(g, ch, f, track);
+        }
+      }
+    }
+
+    void TxtTR(Graphics g, string s, Font f, Color c, float right, float y, float track)
+    {
+      TxtT(g, s, f, c, right - TrackWidth(g, s, f, track), y, track);
+    }
+
+    void Card(Graphics g, RectangleF r, string label)
+    {
+      using (GraphicsPath p = Round(r, 12))
+      {
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(r.X, r.Y - 3, r.Width, r.Height + 6), Panel0, Panel1, 90f))
+          g.FillPath(b, p);
+        using (Pen pen = new Pen(Line, 1f)) g.DrawPath(pen, p);
+      }
+      using (Pen pen = new Pen(Color.FromArgb(24, 150, 215, 255), 1f))
+        g.DrawLine(pen, r.X + 16, r.Y + 1.4f, r.Right - 16, r.Y + 1.4f);
+      StrokeRound(g, RectangleF.Inflate(r, -5, -5), 9, Color.FromArgb(16, 140, 205, 255), 1f);
+
+      Diamond(g, r.X + 19, r.Y + 17.5f, 3.2f, Gold);
+      TxtT(g, label, fLabel, Label, r.X + 28, r.Y + 12, 2.1f);
+    }
+
+    // -------------------------------------------------------------------- header
+    void DrawHeader(Graphics g)
+    {
+      using (LinearGradientBrush b = new LinearGradientBrush(
+               new RectangleF(0, 0, DW, 96), Color.FromArgb(30, 62, 160, 210), Color.Transparent, 90f))
+        g.FillRectangle(b, 0, 0, DW, 96);
+
+      Emblem(g, new PointF(44, 38), 19f);
+
+      TxtT(g, "DIGIMON WORLD ", fTitle, Ink, 74, 13, 2.4f);
+      float pw = TrackWidth(g, "DIGIMON WORLD ", fTitle, 2.4f);
+      TxtT(g, "3", fTitle, Gold, 74 + pw, 13, 2.4f);
+      TxtT(g, "AUTO FARM TERMINAL", fSub, Gold, 75, 39, 2.8f);
+      float tw = TrackWidth(g, "AUTO FARM TERMINAL", fSub, 2.8f);
+      TxtT(g, "//  DW3 ONLINE", fSub, Color.FromArgb(135, Muted), 75 + tw + 20, 39, 1.5f);
+
+      using (Pen p = new Pen(Color.FromArgb(46, 79, 214, 239), 1f))
+        g.DrawLine(p, 22, 71.5f, DW - 22, 71.5f);
+
+      if (running)
+      {
+        float sw = 170f;
+        float x = -sw + (DW + sw * 2f) * pulse;
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(x, 71, sw, 2), Color.Transparent, Color.Transparent, 0f))
+        {
+          ColorBlend cb = new ColorBlend();
+          cb.Colors = new Color[] { Color.FromArgb(0, Cyan), Color.FromArgb(190, Cyan), Color.FromArgb(0, Cyan) };
+          cb.Positions = new float[] { 0f, 0.5f, 1f };
+          b.InterpolationColors = cb;
+          g.FillRectangle(b, x, 71, sw, 2);
+        }
+      }
+
+      WindowButton(g, RClose, true, hotClose);
+      WindowButton(g, RMin, false, hotMin);
+    }
+
+    void WindowButton(Graphics g, RectangleF r, bool close, bool hot)
+    {
+      if (hot) FillRound(g, r, 6, close ? Color.FromArgb(60, 255, 93, 108) : Color.FromArgb(24, 140, 210, 255));
+      Color c = close ? (hot ? Red : Color.FromArgb(140, 110, 145, 175)) : Color.FromArgb(150, 110, 145, 175);
+      using (Pen p = new Pen(c, 1.4f))
+      {
+        if (close)
+        {
+          g.DrawLine(p, r.X + 8, r.Y + 8, r.Right - 8, r.Bottom - 8);
+          g.DrawLine(p, r.Right - 8, r.Y + 8, r.X + 8, r.Bottom - 8);
+        }
+        else g.DrawLine(p, r.X + 7, r.Y + 12, r.Right - 7, r.Y + 12);
+      }
+    }
+
+    void GhostMark(Graphics g, PointF c, float r)
+    {
+      using (Pen p = new Pen(Color.FromArgb(15, Cyan), 1.2f)) g.DrawPolygon(p, HexPoints(c, r));
+      using (Pen p = new Pen(Color.FromArgb(10, Cyan), 1f))
+        g.DrawEllipse(p, c.X - r * 0.46f, c.Y - r * 0.46f, r * 0.92f, r * 0.92f);
+      using (SolidBrush b = new SolidBrush(Color.FromArgb(12, Cyan)))
+        g.FillPolygon(b, new PointF[] {
+          new PointF(c.X, c.Y - r * 0.2f), new PointF(c.X + r * 0.2f, c.Y),
+          new PointF(c.X, c.Y + r * 0.2f), new PointF(c.X - r * 0.2f, c.Y) });
+    }
+
+    void Emblem(Graphics g, PointF c, float rad)
+    {
+      PointF[] hex = HexPoints(c, rad);
+
+      Bloom(g, c, rad * 2.2f, Cyan, 34);
+
+      using (GraphicsPath p = new GraphicsPath())
+      {
+        p.AddPolygon(hex);
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(c.X - rad, c.Y - rad, rad * 2, rad * 2),
+                 Color.FromArgb(30, 70, 110), Color.FromArgb(7, 16, 30), 90f))
+          g.FillPath(b, p);
+        using (Pen pen = new Pen(Color.FromArgb(235, Gold), 1.3f)) g.DrawPath(pen, p);
+      }
+      using (Pen pen = new Pen(Color.FromArgb(110, Cyan), 1f))
+        g.DrawEllipse(pen, c.X - 9.5f, c.Y - 9.5f, 19, 19);
+      using (SolidBrush b = new SolidBrush(Cyan)) g.FillPolygon(b, new PointF[] {
+        new PointF(c.X, c.Y - 4.6f), new PointF(c.X + 4.6f, c.Y),
+        new PointF(c.X, c.Y + 4.6f), new PointF(c.X - 4.6f, c.Y) });
+    }
+
+    static PointF[] HexPoints(PointF c, float rad)
+    {
+      PointF[] hex = new PointF[6];
+      for (int i = 0; i < 6; i++)
+      {
+        double a = Math.PI / 180.0 * (60 * i + 90);
+        hex[i] = new PointF(c.X + (float)(rad * Math.Cos(a)), c.Y - (float)(rad * Math.Sin(a)));
+      }
+      return hex;
+    }
+
+    // -------------------------------------------------------------------- status
+    void DrawStatus(Graphics g)
+    {
+      Card(g, RStatus, "STATUS OPERASI");
+
+      // live chip
+      RectangleF chip = new RectangleF(RStatus.Right - 68, RStatus.Y + 9, 52, 16);
+      FillRound(g, chip, 8, running ? Color.FromArgb(34, Cyan) : Color.FromArgb(18, 120, 150, 180));
+      StrokeRound(g, chip, 8, running ? Color.FromArgb(120, Cyan) : Color.FromArgb(50, 120, 150, 180), 1f);
+      Diamond(g, chip.X + 10, chip.Y + 8, 2.6f, running ? Cyan : MutedDim);
+      TxtT(g, running ? "LIVE" : "IDLE", fTag, running ? Cyan : MutedDim, chip.X + 17, chip.Y + 4, 1.2f);
+
+      // led
+      PointF led = new PointF(RStatus.X + 26, RStatus.Y + 45);
+      float glow = running ? 0.62f + 0.38f * (float)Math.Sin(pulse * Math.PI * 2) : 0.22f;
+      Color lc = running ? (fish ? Gold : Cyan) : Color.FromArgb(90, 120, 155, 185);
+      for (int i = 1; i <= 3; i++)
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(Al(16 * glow), lc)))
+          g.FillEllipse(b, led.X - 6 - i * 3.2f, led.Y - 6 - i * 3.2f, (6 + i * 3.2f) * 2, (6 + i * 3.2f) * 2);
+      using (SolidBrush b = new SolidBrush(Color.FromArgb(Al(90 + 165 * glow), lc)))
+        g.FillEllipse(b, led.X - 5.2f, led.Y - 5.2f, 10.4f, 10.4f);
+      using (SolidBrush b = new SolidBrush(Color.FromArgb(220, 240, 252, 255)))
+        g.FillEllipse(b, led.X - 1.8f, led.Y - 1.8f, 3.6f, 3.6f);
+
+      string state = running ? (fish ? "MANCING" : "FARMING") : "STANDBY";
+      TxtT(g, state, fBig, running ? Ink : Muted, RStatus.X + 44, RStatus.Y + 28, 1.8f);
+
+      if (running)
+      {
+        TimeSpan ts = DateTime.Now - startedAt;
+        TxtR(g, ts.ToString(@"hh\:mm\:ss"), fNum, Color.FromArgb(190, 205, 225, 242), RStatus.Right - 16, RStatus.Y + 34);
+      }
+
+      string sub = running
+        ? "PID " + bot.Id + "  \u00B7  " + Path.GetFileName(logPath)
+        : "tekan MULAI atau ENTER untuk menjalankan bot";
+      Txt(g, sub, fBody, running ? Muted : Color.FromArgb(150, Muted), RStatus.X + 44, RStatus.Y + 55);
+
+      if (running)
+        TxtR(g, actions + " aksi  \u00B7  " + encounters + " enc", fMonoB, Color.FromArgb(200, Muted), RStatus.Right - 16, RStatus.Y + 56);
+
+      Meter(g, RStatus.X + 16, RStatus.Y + 78, RStatus.Width - 32, "HP", shownHp >= 0 ? shownHp : hp,
+            Green, Color.FromArgb(34, 168, 116));
+      Meter(g, RStatus.X + 16, RStatus.Y + 98, RStatus.Width - 32, "DS", shownDs >= 0 ? shownDs : ds,
+            Blue, Color.FromArgb(44, 104, 208));
+    }
+
+    void Meter(Graphics g, float x, float y, float w, string tag, float v, Color c1, Color c2)
+    {
+      TxtT(g, tag, fLabel, Label, x, y - 1.5f, 1.4f);
+      RectangleF bar = new RectangleF(x + 28, y, w - 28 - 46, 9);
+      using (GraphicsPath p = Round(bar, 4.5f))
+      {
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(7, 15, 26))) g.FillPath(b, p);
+        using (Pen pen = new Pen(Color.FromArgb(110, 30, 62, 92), 1f)) g.DrawPath(pen, p);
+      }
+
+      float val = v < 0 ? 0 : Math.Min(100f, v) / 100f;
+      if (val > 0.01f)
+      {
+        RectangleF fill = bar;
+        fill.Inflate(-1.2f, -1.2f);
+        fill.Width = Math.Max(2.4f, (bar.Width - 2.4f) * val);
+        using (GraphicsPath p = Round(fill, 3.4f))
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(bar.X, bar.Y, Math.Max(4f, bar.Width), bar.Height), c1, c2, 0f))
+          g.FillPath(b, p);
+        using (Pen pen = new Pen(Color.FromArgb(70, 255, 255, 255), 1f))
+          g.DrawLine(pen, fill.X + 2, fill.Y + 1.2f, Math.Max(fill.X + 2.4f, fill.Right - 2), fill.Y + 1.2f);
+      }
+
+      using (Pen pen = new Pen(Color.FromArgb(175, 5, 11, 20), 1f))
+        for (int i = 1; i < 10; i++)
+        {
+          float sx = bar.X + bar.Width * i / 10f;
+          g.DrawLine(pen, sx, bar.Y + 1.2f, sx, bar.Bottom - 1.2f);
+        }
+
+      string s = v < 0 ? "--" : ((int)Math.Round(v)).ToString() + "%";
+      TxtR(g, s, fMonoB, v < 0 ? MutedDim : Color.FromArgb(200, 218, 237), x + w, y - 5);
+    }
+
+    // -------------------------------------------------------------------- config
+    void DrawConfig(Graphics g)
+    {
+      Card(g, RConfig, "KONFIGURASI");
+
+      float half = RSeg.Width / 2f;
+      using (GraphicsPath p = Round(RSeg, 8))
+      {
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(130, 6, 14, 25))) g.FillPath(b, p);
+        using (Pen pen = new Pen(Color.FromArgb(55, 45, 95, 135), 1f)) g.DrawPath(pen, p);
+      }
+      for (int i = 0; i < 2; i++)
+      {
+        bool on = (i == 0) ? !fish : fish;
+        bool hov = (i == 0) ? hotFarm : hotFish;
+        RectangleF cell = new RectangleF(RSeg.X + i * half, RSeg.Y, half, RSeg.Height);
+        RectangleF inner = cell;
+        inner.Inflate(-3, -3);
+        if (on)
+        {
+          FillRound(g, inner, 6, Color.FromArgb(34, Cyan));
+          StrokeRound(g, inner, 6, Color.FromArgb(150, Cyan), 1f);
+        }
+        else if (hov) FillRound(g, inner, 6, Color.FromArgb(16, 160, 220, 255));
+        string s = i == 0 ? "FARM" : "MANCING";
+        if (running && !on) { /* lock */ }
+        Color tc = on ? Cyan : (hov ? Ink : Muted);
+        TxtT(g, s, fBodyB, tc, cell.X + (cell.Width - TrackWidth(g, s, fBodyB, 1.6f)) / 2f, cell.Y + 8.5f, 1.6f);
+      }
+
+      // step row
+      TxtT(g, "TAP JALAN", fLabel, Label, RConfig.X + 16, RConfig.Y + 79, 2f);
+      float t = (stepMs - 40) / 360f;
+      if (t < 0) t = 0; if (t > 1) t = 1;
+      RectangleF tr = RSlider;
+      FillRound(g, tr, 3, Color.FromArgb(7, 15, 26));
+      StrokeRound(g, tr, 3, Color.FromArgb(110, 30, 62, 92), 1f);
+      float fx = tr.X + tr.Width * t;
+      if (fx > tr.X + 2)
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(tr.X, tr.Y, Math.Max(4f, fx - tr.X), tr.Height), Cyan, Color.FromArgb(38, 132, 168), 0f))
+          using (GraphicsPath p = Round(new RectangleF(tr.X, tr.Y, fx - tr.X, tr.Height), 3))
+            g.FillPath(b, p);
+
+      bool knobHot = hotSlider || draggingStep;
+      if (knobHot) Bloom(g, new PointF(fx, tr.Y + 2), 16, Cyan, 60);
+      using (SolidBrush b = new SolidBrush(Color.FromArgb(10, 22, 36))) g.FillEllipse(b, fx - 6, tr.Y - 4, 12, 12);
+      using (Pen p = new Pen(knobHot ? Color.FromArgb(255, Cyan) : Color.FromArgb(200, Cyan), 1.6f))
+        g.DrawEllipse(p, fx - 6, tr.Y - 4, 12, 12);
+      using (SolidBrush b = new SolidBrush(Cyan)) g.FillEllipse(b, fx - 2, tr.Y + 0, 4, 4);
+
+      TxtR(g, stepMs + " ms", fMono, Ink, RConfig.Right - 16, RConfig.Y + 80);
+
+      // duration row
+      TxtT(g, "DURASI", fLabel, Label, RConfig.X + 16, RConfig.Y + 113, 2f);
+      RectangleF box = new RectangleF(RStepMinus.X, RStepMinus.Y, RStepPlus.Right - RStepMinus.X, RStepMinus.Height);
+      FillRound(g, box, 7, Color.FromArgb(7, 15, 26));
+      StrokeRound(g, box, 7, Color.FromArgb(90, 30, 62, 92), 1f);
+      if (hotStep == 0) FillRound(g, new RectangleF(box.X + 1, box.Y + 1, 27, box.Height - 2), 6, Color.FromArgb(22, 160, 220, 255));
+      if (hotStep == 1) FillRound(g, new RectangleF(box.Right - 28, box.Y + 1, 27, box.Height - 2), 6, Color.FromArgb(22, 160, 220, 255));
+      using (Pen p = new Pen(Color.FromArgb(120, 40, 80, 112), 1f))
+      {
+        g.DrawLine(p, box.X + 28.5f, box.Y + 5, box.X + 28.5f, box.Bottom - 5);
+        g.DrawLine(p, box.Right - 28.5f, box.Y + 5, box.Right - 28.5f, box.Bottom - 5);
+      }
+      using (Pen p = new Pen(Muted, 1.4f)) g.DrawLine(p, box.X + 10, box.Y + 13, box.X + 18, box.Y + 13);
+      using (Pen p = new Pen(Muted, 1.4f))
+      {
+        g.DrawLine(p, box.Right - 18, box.Y + 13, box.Right - 10, box.Y + 13);
+        g.DrawLine(p, box.Right - 14, box.Y + 9, box.Right - 14, box.Y + 17);
+      }
+      if (minutes <= 0)
+        InfinityMark(g, box.X + box.Width / 2f, box.Y + box.Height / 2f, 6.4f, Gold);
+      else
+        TxtC(g, minutes.ToString(), fMonoB, Ink,
+             new RectangleF(box.X + 28, box.Y, box.Width - 56, box.Height), 0);
+
+      Txt(g, "menit", fBody, MutedDim, box.Right + 10, box.Y + 6);
+      TxtR(g, "0 = tanpa batas", fBody, MutedDim, RConfig.Right - 16, box.Y + 6);
+    }
+
+    // -------------------------------------------------------------------- action
+    void DrawAction(Graphics g)
+    {
+      RectangleF r = RAction;
+      if (pressAction) r.Offset(0, 1.5f);
+
+      bool hot = hotAction && !pressAction;
+      Color top, bot, edge, fg;
+      if (running)
+      {
+        top = hot ? Color.FromArgb(78, 26, 38) : Color.FromArgb(62, 21, 32);
+        bot = Color.FromArgb(34, 12, 20);
+        edge = Color.FromArgb(210, Red);
+        fg = Color.FromArgb(255, 150, 160);
+      }
+      else
+      {
+        top = hot ? Color.FromArgb(255, 216, 124) : Color.FromArgb(247, 203, 99);
+        bot = hot ? Color.FromArgb(226, 165, 52) : Color.FromArgb(207, 148, 38);
+        edge = Color.FromArgb(255, 231, 174);
+        fg = Color.FromArgb(30, 20, 6);
+      }
+
+      for (int i = 3; i >= 1; i--)
+        StrokeRound(g, RectangleF.Inflate(r, i * 2.2f, i * 2.2f), 12 + i * 2f,
+          Color.FromArgb(i == 1 ? 30 : 14, running ? Red : Gold), 1f);
+
+      using (GraphicsPath p = Round(r, 11))
+      {
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(r.X, r.Y - 6, r.Width, r.Height + 12), top, bot, 90f))
+          g.FillPath(b, p);
+        using (Pen pen = new Pen(edge, 1.2f)) g.DrawPath(pen, p);
+      }
+      using (Pen pen = new Pen(Color.FromArgb(running ? 40 : 130, 255, 255, 255), 1f))
+        g.DrawLine(pen, r.X + 20, r.Y + 2.2f, r.Right - 20, r.Y + 2.2f);
+
+      string label = running ? "HENTIKAN BOT" : (fish ? "MULAI MANCING" : "MULAI FARM");
+      float tw = TrackWidth(g, label, fBtn, 2.4f);
+      float iconW = 12f, gap = 13f;
+      float x0 = r.X + (r.Width - (tw + iconW + gap)) / 2f;
+      float cy = r.Y + r.Height / 2f;
+
+      if (running)
+      {
+        FillRound(g, new RectangleF(x0, cy - 5.5f, 11, 11), 2.5f, fg);
+      }
+      else
+      {
+        using (SolidBrush b = new SolidBrush(fg)) g.FillPolygon(b, new PointF[] {
+          new PointF(x0, cy - 7), new PointF(x0 + 12, cy), new PointF(x0, cy + 7) });
+      }
+
+      TxtT(g, label, fBtn, fg, x0 + iconW + gap, cy - fBtn.GetHeight(g) / 2f - 1.5f, 2.4f);
+
+      if (minutes <= 0)
+        InfinityMark(g, r.Right - 26, cy, 5.6f, Color.FromArgb(running ? 120 : 150, fg));
+      else
+        TxtR(g, minutes + "m", fMono, Color.FromArgb(running ? 130 : 150, fg), r.Right - 18, cy - 8);
+
+      string hint = notice.Length > 0 ? notice
+        : running ? "ENTER hentikan bot    \u00B7    ESC keluar"
+        : "ENTER mulai / stop    \u00B7    1 / 2 ganti mode    \u00B7    ESC keluar";
+      TxtC(g, hint, fBody, notice.Length > 0 ? Red : MutedDim,
+            new RectangleF(22, 441, 392, 14), 0);
+    }
+
+    // ------------------------------------------------------------------- console
+    void DrawConsole(Graphics g)
+    {
+      Card(g, RConsole, "LOG AKTIVITAS");
+
+      PointF dot = new PointF(RConsole.Right - 58, RConsole.Y + 17.5f);
+      float gl = running ? 0.55f + 0.45f * (float)Math.Sin(pulse * Math.PI * 2) : 0.25f;
+      using (SolidBrush b = new SolidBrush(Color.FromArgb(Al(210 * gl), running ? Cyan : MutedDim)))
+        g.FillEllipse(b, dot.X - 2.4f, dot.Y - 2.4f, 4.8f, 4.8f);
+      TxtT(g, running ? "STREAM" : "STANDBY", fTag, running ? Cyan : MutedDim, RConsole.Right - 50, RConsole.Y + 13.5f, 1.2f);
+
+      RectangleF inner = RConIn;
+      using (GraphicsPath p = Round(inner, 7))
+      using (SolidBrush b = new SolidBrush(Color.FromArgb(6, 14, 25))) g.FillPath(b, p);
+      StrokeRound(g, inner, 7, Color.FromArgb(95, 30, 68, 100), 1f);
+      using (Pen pen = new Pen(Color.FromArgb(30, Cyan), 1f))
+        g.DrawLine(pen, inner.X + 8, inner.Y + 1.4f, inner.Right - 8, inner.Y + 1.4f);
+
+      RectangleF clip = inner;
+      clip.Inflate(-2, -2);
+      using (GraphicsPath cp = Round(clip, 6))
+      {
+        g.SetClip(cp);
+        float x = inner.X + 9;
+        int n = conText.Count;
+        int visible = (int)((inner.Height - 10) / LineH);
+
+        if (n == 0)
+        {
+          PointF mid = new PointF(inner.X + inner.Width / 2, inner.Y + inner.Height / 2);
+          GhostMark(g, new PointF(mid.X, mid.Y - 16), 46);
+          TxtC(g, "menunggu perintah ...", fMono, MutedDim,
+               new RectangleF(inner.X, mid.Y + 30, inner.Width, 16), 0);
+        }
+        else
+        {
+          int end = n - 1 - scrollBack;
+          if (end < 0) end = 0;
+          int start = Math.Max(0, end - visible + 1);
+          float y = inner.Bottom - 6 - (end - start + 1) * LineH;
+          for (int i = start; i <= end; i++)
+          {
+            string s = conText[i];
+            Color c = conColor[i];
+            float xx = x;
+            if (s.Length > 9 && s[2] == ':' && s[5] == ':')
+            {
+              string ts = s.Substring(0, 8);
+              using (SolidBrush b = new SolidBrush(Color.FromArgb(150, Muted)))
+                g.DrawString(ts, fMono, b, xx, y, StringFormat.GenericTypographic);
+              xx += TrackWidth(g, ts, fMono, 0) + Advance(g, ' ', fMono, 0) + 2;
+              using (SolidBrush b = new SolidBrush(c))
+                g.DrawString(s.Substring(9), fMono, b, xx, y, StringFormat.GenericTypographic);
+            }
+            else
+            {
+              using (SolidBrush b = new SolidBrush(c))
+                g.DrawString(s, fMono, b, xx, y, StringFormat.GenericTypographic);
+            }
+            y += LineH;
+          }
+        }
+
+        // fade at the top edge of the stream
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(inner.X, inner.Y, inner.Width, 18),
+                 Color.FromArgb(210, 7, 15, 26), Color.Transparent, 90f))
+          g.FillRectangle(b, inner.X, inner.Y + 1, inner.Width, 18);
+
+        if (scrollBack > 0 && n > 0)
+        {
+          RectangleF trk = new RectangleF(inner.Right - 5.5f, inner.Y + 8, 3, inner.Height - 16);
+          FillRound(g, trk, 1.5f, Color.FromArgb(50, 60, 100, 135));
+          float frac = (float)visible / Math.Max(1, n);
+          float th = Math.Max(14f, trk.Height * frac);
+          float pos = trk.Y + (trk.Height - th) * ((float)scrollBack / Math.Max(1, n - visible));
+          FillRound(g, new RectangleF(trk.X, pos, 3, th), 1.5f, Color.FromArgb(190, Cyan));
+        }
+        g.ResetClip();
+      }
+
+      // folder button
+      bool fh = hotFolder;
+      if (fh) FillRound(g, RFolder, 6, Color.FromArgb(20, 160, 220, 255));
+      StrokeRound(g, RFolder, 6, Color.FromArgb(fh ? 120 : 60, 45, 95, 135), 1f);
+      Color ic = fh ? Cyan : Color.FromArgb(170, Muted);
+      using (Pen p = new Pen(ic, 1.2f))
+      {
+        RectangleF f = new RectangleF(RFolder.X + 10, RFolder.Y + 9, 11, 8);
+        g.DrawRectangle(p, f.X, f.Y + 1, f.Width, f.Height - 1);
+        g.DrawLine(p, f.X, f.Y + 4, f.X + f.Width, f.Y + 4);
+        g.DrawLine(p, f.X, f.Y + 1, f.X + 4, f.Y + 1);
+      }
+      TxtT(g, "FOLDER LOG", fTag, fh ? Cyan : Color.FromArgb(190, Muted), RFolder.X + 27, RFolder.Y + 9, 1.3f);
+
+      TxtR(g, conText.Count + " baris", fMono, MutedDim, RConsole.Right - 14, RConsole.Bottom - 26);
+    }
+
+    // --------------------------------------------------------------------- footer
+    void DrawFooter(Graphics g)
+    {
+      using (Pen pen = new Pen(Color.FromArgb(34, 79, 214, 239), 1f))
+        g.DrawLine(pen, 22, 470.5f, DW - 22, 470.5f);
+
+      TxtT(g, "DW3 AUTO FARM", fTag, Color.FromArgb(150, Muted), 22, 478, 1.2f);
+      float fw = TrackWidth(g, "DW3 AUTO FARM", fTag, 1.2f);
+      TxtT(g, "GUI v2.4", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
+
+      if (lastEvent.Length > 0)
+      {
+        string s = lastEvent;
+        if (s.Length > 54) s = s.Substring(0, 54) + "\u2026";
+        TxtC(g, s, fMono, Color.FromArgb(120, Muted), new RectangleF(200, 475, 340, 14), 0);
+      }
+
+      Color gc = gameUp ? Green : Color.FromArgb(170, Red);
+      Diamond(g, DW - 148, 484, 2.8f, gc);
+      TxtT(g, gameUp ? "GAME TERHUBUNG" : "GAME OFFLINE", fTag, gc, DW - 140, 478, 1.4f);
+    }
+
+    // -------------------------------------------------------------------- confirm
+    void DrawConfirm(Graphics g)
+    {
+      using (SolidBrush b = new SolidBrush(Color.FromArgb(190, 3, 7, 13)))
+        g.FillRectangle(b, 0, 0, DW, DH);
+
+      RectangleF r = RConfirm;
+      using (GraphicsPath p = Round(r, 14))
+      {
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(r.X, r.Y - 4, r.Width, r.Height + 8),
+                 Color.FromArgb(24, 46, 72), Color.FromArgb(9, 18, 31), 90f))
+          g.FillPath(b, p);
+        using (Pen pen = new Pen(Color.FromArgb(190, Red), 1.2f)) g.DrawPath(pen, p);
+      }
+      using (Pen pen = new Pen(Color.FromArgb(30, 255, 255, 255), 1f))
+        g.DrawLine(pen, r.X + 20, r.Y + 1.4f, r.Right - 20, r.Y + 1.4f);
+
+      Diamond(g, r.X + r.Width / 2f - 74, r.Y + 30, 3.4f, Red);
+      TxtT(g, "HENTIKAN BOT?", fTitle, Ink, r.X + r.Width / 2f - 60, r.Y + 21, 2.2f);
+
+      TxtC(g, "Bot sedang berjalan. Menutup terminal akan", fBody, Muted,
+           new RectangleF(r.X, r.Y + 56, r.Width, 14), 0);
+      TxtC(g, "menghentikan farm dan mengakhiri sesi ini.", fBody, Muted,
+           new RectangleF(r.X, r.Y + 73, r.Width, 14), 0);
+
+      Point mp = PointToClient(Cursor.Position);
+      PointF m = new PointF(mp.X / S, mp.Y / S);
+      bool hy = RConfirmYes.Contains(m), hn = RConfirmNo.Contains(m);
+
+      using (GraphicsPath p = Round(RConfirmYes, 8))
+      {
+        using (LinearGradientBrush b = new LinearGradientBrush(
+                 new RectangleF(RConfirmYes.X, RConfirmYes.Y - 4, RConfirmYes.Width, RConfirmYes.Height + 8),
+                 hy ? Color.FromArgb(196, 62, 76) : Color.FromArgb(168, 48, 62), Color.FromArgb(112, 28, 40), 90f))
+          g.FillPath(b, p);
+        using (Pen pen = new Pen(Color.FromArgb(220, 255, 140, 152), 1f)) g.DrawPath(pen, p);
+      }
+      float yx = RConfirmYes.X + 48;
+      FillRound(g, new RectangleF(yx, RConfirmYes.Y + 14, 9, 9), 2, Color.FromArgb(255, 226, 230));
+      TxtT(g, "YA, HENTIKAN", fBodyB, Color.FromArgb(255, 236, 238), yx + 16, RConfirmYes.Y + 11, 1.4f);
+
+      if (hn) FillRound(g, RConfirmNo, 8, Color.FromArgb(18, 160, 220, 255));
+      StrokeRound(g, RConfirmNo, 8, Color.FromArgb(hn ? 120 : 70, 60, 110, 150), 1f);
+      float nx = RConfirmNo.X + 54;
+      using (Pen p = new Pen(Muted, 1.3f))
+      {
+        g.DrawLine(p, nx, RConfirmNo.Y + 12, nx, RConfirmNo.Y + 24);
+        g.DrawLine(p, nx, RConfirmNo.Y + 24, nx + 12, RConfirmNo.Y + 24);
+        g.DrawLine(p, nx, RConfirmNo.Y + 12, nx + 12, RConfirmNo.Y + 12);
+        g.DrawLine(p, nx + 12, RConfirmNo.Y + 12, nx + 12, RConfirmNo.Y + 24);
+      }
+      TxtT(g, "BATAL", fBodyB, Ink, nx + 22, RConfirmNo.Y + 11, 1.4f);
+    }
+
   }
 }

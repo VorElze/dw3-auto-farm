@@ -19,7 +19,8 @@ if "%SEC%"=="0" (
 ) else (
   echo Menjalankan auto farm selama %MIN% menit...
 )
-set LOG=%~dp0farm-%RANDOM%.log
+set LOG=%~dp0logs\farm-%RANDOM%.log
+if not exist "%~dp0logs" mkdir "%~dp0logs"
 echo Log: %LOG%
 echo.
 echo Jangan minimize jendela game. Boleh ditutup jendela lain di atasnya.
