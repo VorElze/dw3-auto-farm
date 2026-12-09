@@ -1,0 +1,7 @@
+# Runtime logs produced by the bot
+farm-*.log
+*.log
+
+# Windows junk
+Thumbs.db
+desktop.ini

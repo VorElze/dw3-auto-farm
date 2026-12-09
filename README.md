@@ -1,0 +1,111 @@
+# Auto Farm DW3 Online
+
+Bot latar-belakang untuk DW3 Online: memutar pola jalan **W-A-S-D** untuk
+memicu encounter, menyelesaikan pertarungan dengan **serangan biasa + 2 skill**,
+dan meminum **Power Charge** saat HP rendah. Berjalan **tanpa merebut fokus atau
+cursor** — Anda tetap bisa bekerja di aplikasi lain.
+
+Terpisah penuh dari auto-battle VIP. Tombol `O` tidak pernah dipakai.
+
+> Gunakan dengan risiko sendiri. Bot mengirim input keyboard tiruan ke jendela
+> game; pelanggaran aturan game dapat berujung ban. Proyek ini tidak berafiliasi
+> dengan Digitalna / DW3 Online.
+
+## Pakai di PC lain
+
+Bot **tidak perlu** berada di folder game. Ia menemukan jendela berdasarkan
+judul `DW3 Online`, jadi bisa dijalankan dari mana saja.
+
+1. Clone repo ini di PC mana pun yang punya Windows + PowerShell:
+   ```
+   git clone https://github.com/VorElze/dw3-auto-farm.git
+   cd dw3-auto-farm
+   ```
+2. Buka game, login, berdiri di area farm (misal *Divermon Lake*).
+3. Jalankan (klik dua kali `start-farm.cmd`, atau lewat cmd):
+   ```
+   start-farm.cmd 120      :: 120 menit, default 60
+   ```
+4. Biarkan jendela hitam tetap terbuka. `Ctrl+C` untuk berhenti.
+5. Baris terakhir menampilkan ringkasan; detail ada di `farm-*.log`.
+
+Tidak ada dependensi yang perlu dipasang — cukup PowerShell bawaan Windows.
+
+## Ukuran jendela (tidak dipatok 1300x815)
+
+Bot mengukur sendiri jendela game setiap kali mengambil gambar:
+
+- Panel HP/DS — menempel kiri-atas, tidak ikut di-scale game
+- Judul peta — menempel tepi kanan
+- Bar perintah — di tengah, menempel dasar area gambar
+- Panel dialog — di tengah area gambar
+
+Jadi ukuran/DPI layar lain tidak perlu disetel ulang. Yang perlu: **jendela game
+jangan diubah ukurannya saat bot berjalan** (koordinat diukur ulang tiap frame,
+tetapi game sendiri bisa salah gambar bila di-resize di tengah pertarungan).
+
+Terbukti berjalan di **1300x815, 1616x939, 1067x718, dan 1015x641**. Pada jendela
+1000x1100 game tidak menggambar bar perintah sama sekali (cacat UI game), jadi
+ukuran itu tidak bisa dipakai. Panel HP/DS dan bar perintah diukur dari tinggi
+area gambar; judul peta dan panel dialog dari lebar/tepi.
+
+## Syarat
+
+- Jendela game **jangan di-minimize** (kalau minimize, gambar jadi hitam). Bot
+  mendeteksi ini, mencoba memunculkan jendela tanpa merebut fokus, dan berhenti
+  mengirim tombol selama buta.
+- Jangan menekan tombol saat bot jalan. Input keyboard asli akan bercampur
+  dengan input bot.
+
+## Yang dilakukan bot
+
+- **Field** (bar perintah tidak ada): jalan bergantian `W-D-S-A` 700 ms.
+- **Battle** (bar perintah ada): tiap giliran HP/DS dibaca dulu, baru memilih
+  aksi:
+  - HP di bawah batas aman → basic saja (biar selamat tanpa DS)
+  - DS ≥ 20% → V-Breath Arrow (45 DS)
+  - DS ≥ 10% → Hammer Punch (25 DS)
+  - selain itu → Serang (basic)
+- **Pemilihan slot dengan menghitung, bukan mencocokkan lebar teks.** `X`
+  mengembalikan kursor ke slot 1, lalu paling banyak dua kali `Right` untuk
+  mencapai skill. Tukar/Kabur baru tercapai setelah enam `Right`, jadi tidak
+  mungkin kepilih. Tombol `Left` **tidak pernah** ditekan: dari slot 1, `Left`
+  membungkus langsung ke Kabur (penyebab bot lama kabur dari pertarungan).
+- **HP < 55% di luar battle**: `I` (tas) → `Z` (pilih Power Charge) → `Z` (pakai
+  ke digimon utama) → `X`/`I` sampai tas tertutup. HP sesudah dibaca ulang
+  beberapa kali (bar bisa telat satu-dua frame). Terbukti +500 HP.
+- **Panel MENANG / level-up**: `Z` untuk lanjut.
+- **Layar tak dikenal** (tas/dialog/panel): tombol diputar `X, I, X, Z`. `X`
+  membatalkan dialog, `I` menutup tas, dan `Z` selalu didahului `X` sehingga `Z`
+  tidak pernah mengonfirmasi dialog kedua.
+
+## Catatan DS
+
+DS hanya dipakai untuk skill dan **tidak pulih sendiri di lapangan** (diuji diam
+45 detik: HP/DS tidak naik). DS pulih saat level-up atau saat digimon berganti.
+Jadi setelah DS habis bot otomatis main serangan biasa sampai DS terisi lagi.
+Ini aturan game, bukan bug.
+
+## Catatan item di dalam battle
+
+Slot 6 (Item) di dalam battle memang ada dan berisi "Super Charge +1000 HP",
+**tetapi bot tidak memakainya otomatis**. Nama item berwarna tan (bukan putih)
+dan tidak bisa diverifikasi mesin tanpa OCR; salah konfirmasi bisa membuang item
+langka. Penyembuhan tetap lewat Power Charge di luar battle.
+
+## Batasan
+
+- Ramuan hanya bekerja di luar battle. Di dalam battle bot tidak bisa
+  menyembuhkan, jadi HP bisa turun tajam kalau pertarungan panjang. Mati dikenai
+  biaya BIT.
+- Stok Power Charge terbatas; bot tidak berbelanja.
+- Angka BIT/EXP tidak dibaca dari layar (hanya HP/DS), jadi ringkasan tidak
+  memuat pendapatan BIT.
+
+## File
+
+| File | Fungsi |
+|---|---|
+| `dw3-farm.ps1` | mesin bot |
+| `start-farm.cmd` | peluncur |
+| `farm-*.log` | catatan tiap aksi: waktu, hp, ds, panjang nama aksi, hp/ds sesudah aksi |
