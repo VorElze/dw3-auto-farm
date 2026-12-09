@@ -11,6 +11,23 @@ Terpisah penuh dari auto-battle VIP. Tombol `O` tidak pernah dipakai.
 > game; pelanggaran aturan game dapat berujung ban. Proyek ini tidak berafiliasi
 > dengan Digitalna / DW3 Online.
 
+## Versi
+
+Banner saat start dan baris `done` di akhir log mencetak versi, jadi Anda selalu
+tahu file mana yang benar-benar jalan:
+
+```
+dw3-auto-farm v2.0  mode=FISH (diam di tepi air, cast otomatis)
+done ver=2.0 window=1025px ... fish_casts=6 fish_reels=6
+```
+
+| Tag | Isi |
+|---|---|
+| `v1.0` | Farm saja: WASD, serangan biasa + 2 skill, Power Charge. Belum ada mancing, belum ada kabur. |
+| `v2.0` | Tambah mode mancing (deteksi kail siang/malam, tekan Space di zona hijau) dan kabur otomatis saat HP < 30% di dalam battle. |
+
+Ambil versi tertentu dengan `git checkout v2.0`.
+
 ## Pakai di PC lain
 
 Bot **tidak perlu** berada di folder game. Ia menemukan jendela berdasarkan

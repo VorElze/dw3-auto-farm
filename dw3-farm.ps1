@@ -11,6 +11,10 @@
   [double]$FleeBelow = 30
 )
 $ErrorActionPreference = "Stop"
+# Bumped every time the shipped behaviour changes, so a log or a console banner
+# tells you which file is actually running. v1 = farm only, v2 = + fishing and
+# the flee-below-30% rule.
+$BotVersion = "2.0"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -315,6 +319,7 @@ if ($Probe -ne "") {
 $h = [F17]::Find("DW3 Online")
 if ($h -eq [IntPtr]::Zero) { "game window not found"; exit 1 }
 "hwnd=$h log=$LogPath"
+"dw3-auto-farm v$BotVersion  mode=" + $(if ($Fish) { "FISH (diam di tepi air, cast otomatis)" } else { "FARM (WASD)" })
 "time,event,hp,ds,plate,note" | Set-Content $LogPath
 
 $dirs = @( @(0x57,0x11,'W'), @(0x44,0x20,'D'), @(0x53,0x1F,'S'), @(0x41,0x1E,'A') )
@@ -634,4 +639,4 @@ while ((Get-Date) -lt $deadline) {
   "$ts $kind hp=$hp% ds=$ds slot=$want -> hp2=$hp2 ds2=$ds2"
 }
 
-"done window=${w0}px basic_actions=$basics skill_fired=$skillFired skill_fallback=$skillNotfound heals=$heals heal_failed=$healFails unknown_screens=$unknown min_hp=$minHp field_walks=$walks fish_casts=$fishCasts fish_reels=$fishReels"
+"done ver=$BotVersion window=${w0}px basic_actions=$basics skill_fired=$skillFired skill_fallback=$skillNotfound heals=$heals heal_failed=$healFails unknown_screens=$unknown min_hp=$minHp field_walks=$walks fish_casts=$fishCasts fish_reels=$fishReels"
