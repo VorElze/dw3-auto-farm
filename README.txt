@@ -43,6 +43,13 @@ CARA PAKAI
       v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
       hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
       battle tidak lagi disalahartikan sebagai bar mancing.
+      v2.9: lebar bar diukur dari cluster warna widget terpanjang (UI biru
+      lain tidak lagi membuat bar ditolak) dan zona tangkapan boleh hijau,
+      abu-abu, atau kuning, bukan hanya hijau. Bot menekan Space berulang
+      (maksimal 4x) selama bar masih terbuka karena satu ikan sering butuh
+      dua tekan, dan tekan di ujung kiri bar dilewati. Cast berikutnya
+      hanya menunggu 2 detik setelah bar tutup. Log reel menulis zone=,
+      run=, bar=, dan try= supaya mudah diperiksa.
       v2.8: bar mancing dicari di seluruh layar (bar mengikuti posisi
       karakter), jadi tidak lagi berhenti dengan "fish no hook" saat bar
       muncul di tepi kanan/kiri. Syarat blok lavender dihapus (tidak semua
