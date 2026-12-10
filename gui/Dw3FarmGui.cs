@@ -113,6 +113,17 @@ namespace Dw3FarmGui
     static extern bool ReleaseCapture();
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")]
+    static extern uint MapVirtualKey(uint code, uint mapType);
+    delegate bool EnumWndProc(IntPtr h, IntPtr p);
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumWndProc cb, IntPtr p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr h);
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
 
@@ -495,6 +506,54 @@ namespace Dw3FarmGui
       Invalidate();
     }
 
+    // Every virtual key the bot can press. When the process is killed in the
+    // middle of a 150 ms field tap the game is left with that direction held
+    // down and the character runs off on its own (only minimising the game
+    // clears it). A burst of key-ups for the whole set releases that state.
+    static readonly int[] BotKeys = {
+      0x57, 0x41, 0x53, 0x44,        // W A S D
+      0x58, 0x5A, 0x49, 0x20,        // X Z I Space
+      0x25, 0x26, 0x27, 0x28,        // Left Up Right Down
+      0x0D, 0x1B };                  // Enter Esc
+
+    void ReleaseKeys()
+    {
+      // FindWindow() matches the first window in Z-order, which can be a hidden
+      // or stale handle. Posting to every visible window with the game title is
+      // safe (anything else ignores the keys) and cannot miss the real one.
+      List<IntPtr> targets = new List<IntPtr>();
+      EnumWindows(delegate(IntPtr h, IntPtr p)
+      {
+        if (!IsWindowVisible(h)) return true;
+        StringBuilder sb = new StringBuilder(300);
+        if (GetWindowText(h, sb, 300) <= 0) return true;
+        string t = sb.ToString();
+        if (t == "DW3 Online" || t.StartsWith("DW3 Online -") || t.StartsWith("DW3 Online \u2013"))
+          if (!targets.Contains(h)) targets.Add(h);
+        return true;
+      }, IntPtr.Zero);
+      if (targets.Count == 0)
+      {
+        IntPtr g = FindWindow(null, "DW3 Online");
+        if (g != IntPtr.Zero) targets.Add(g);
+      }
+
+      for (int round = 0; round < 2; round++)
+      {
+        foreach (IntPtr h in targets)
+          foreach (int vk in BotKeys)
+          {
+            uint sc = MapVirtualKey((uint)vk, 0);
+            long lp = 1L | ((long)sc << 16) | (1L << 30) | (1L << 31);
+            if (vk >= 0x21 && vk <= 0x28) lp |= (1L << 24); // arrows are extended
+            // twice: games that dedupe a repeated key-up still take the last one
+            PostMessage(h, 0x0101, (IntPtr)vk, (IntPtr)lp);
+            PostMessage(h, 0x0101, (IntPtr)vk, (IntPtr)lp);
+          }
+        if (round == 0) System.Threading.Thread.Sleep(80);
+      }
+    }
+
     void StopBot()
     {
       if (bot == null) return;
@@ -503,6 +562,7 @@ namespace Dw3FarmGui
         if (!bot.HasExited) { bot.Kill(); bot.WaitForExit(4000); }
       }
       catch { }
+      ReleaseKeys();
       Say("bot dihentikan dari terminal", Red);
       running = false;
       shownHp = shownDs = -1;
@@ -516,6 +576,7 @@ namespace Dw3FarmGui
       try { if (bot != null) code = bot.ExitCode; } catch { }
       if (code == 0) Say("sesi selesai (exit 0)", Green);
       else { Say("bot berhenti tak terduga (exit " + code + ")", Red); Notify("Bot berhenti (exit " + code + "). Lihat log."); }
+      ReleaseKeys();
       shownHp = shownDs = -1;
       hp = ds = -1;
       bot = null;
@@ -1279,7 +1340,7 @@ namespace Dw3FarmGui
 
       TxtT(g, "DW3 AUTO FARM", fTag, Color.FromArgb(150, Muted), 22, 478, 1.2f);
       float fw = TrackWidth(g, "DW3 AUTO FARM", fTag, 1.2f);
-      TxtT(g, "GUI v2.4", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
+      TxtT(g, "GUI v2.5", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
 
       if (lastEvent.Length > 0)
       {

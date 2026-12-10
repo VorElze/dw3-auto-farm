@@ -29,6 +29,7 @@ done ver=2.1 window=1025px ... fish_casts=6 fish_reels=6
 | `v2.2` | Jalan di field jadi tap pendek 150 ms (W→S→A→D) supaya karakter bergoyang di tempat, tidak berjalan jauh/masuk portal. Bisa disetel dengan `-StepMs`. |
 | `v2.3` | GUI portable `dw3-farm-gui.exe`: tombol Mulai Farm / Mulai Mancing / Stop, pengaturan tap & durasi, dan aktivitas bot, tanpa `.cmd`. |
 | `v2.4` | GUI dirombak jadi terminal bertema Digimon World 3: panel holo navy, aksen sirkuit cyan, tombol emas, meter HP/DS bersegmen, log aktivitas hidup, ikon taskbar sendiri, dan semua log bot pindah ke `logs\`. |
+| `v2.5` | Stop benar-benar melepas tombol: saat bot dimatikan GUI mengirim key-up untuk semua tombol yang dipakai bot, jadi karakter tidak lagi jalan sendiri setelah **HENTIKAN BOT**. |
 
 Ambil versi tertentu dengan `git checkout v2.0`.
 
@@ -85,6 +86,12 @@ Catatan:
 - Pengaturan tap & durasi disimpan di `dw3-gui.ini` (dibuat otomatis).
 - Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan), bukan ikon
   generik Windows.
+- **HENTIKAN BOT = karakter langsung berhenti.** Bot memegang tombol arah 150 ms
+  per tap, jadi mematikan prosesnya di tengah tap bisa meninggalkan tombol
+  "tertahan" dan karakter jalan sendiri (dulu hanya hilang kalau game
+  di-minimize). Sejak v2.5 GUI mengirim key-up untuk seluruh tombol bot (WASD,
+  X, Z, I, Space, panah, Enter, Esc) tepat setelah bot dimatikan — termasuk saat
+  menutup jendela lewat dialog konfirmasi atau kalau bot mati sendiri.
 - Build ulang exe: `build-gui.cmd` (butuh `csc.exe` .NET Framework 4 bawaan
   Windows, tidak perlu install apa pun).
 

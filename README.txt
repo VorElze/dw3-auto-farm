@@ -30,6 +30,8 @@ CARA PAKAI
       dw3-farm-gui.exe harus satu folder dengan dw3-farm.ps1
       (kalau ps1 tidak ada, exe memakai salinan yang ditanam di dalamnya).
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
+      v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
+      jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
       Build ulang: build-gui.cmd (csc.exe bawaan Windows, tanpa install).
     Klik dua kali start-farm.cmd = jalan TERUS sampai Anda menutup
     jendela bot atau menekan Ctrl+C. (Versi lama berhenti sendiri
