@@ -128,6 +128,10 @@ $body = @(
   "Log jalan tersimpan di folder ``logs\`` di samping exe."
 )
 Set-Content -Path $notesFile -Value $body -Encoding UTF8
+# Set-Content versi PowerShell 5.1 menulis BOM; UTF-8 tanpa BOM lebih rapi di
+# halaman release.
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($notesFile, ($body -join "`r`n"), $utf8)
 $notesFile
 
 Step "GitHub Release"
