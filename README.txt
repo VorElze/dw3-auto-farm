@@ -9,6 +9,12 @@ APA INI
 
   Ini terpisah dari auto-battle VIP. Tombol O tidak dipakai sama sekali.
 
+UNDUH
+  github.com/VorElze/dw3-auto-farm/releases
+  Setiap rilis punya dw3-farm-gui.exe (portable, satu file, klik dua kali)
+  dan dw3-auto-farm-vX.Y.zip (paket lengkap + sumber). Versi lama tetap bisa
+  diunduh, jadi update bermasalah bisa dikembalikan ke rilis sebelumnya.
+
 CARA PAKAI
   1. Buka game, login, berdiri di area farm (misal Divermon Lake).
   2. Klik dua kali  start-farm.cmd

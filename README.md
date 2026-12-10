@@ -11,6 +11,19 @@ Terpisah penuh dari auto-battle VIP. Tombol `O` tidak pernah dipakai.
 > game; pelanggaran aturan game dapat berujung ban. Proyek ini tidak berafiliasi
 > dengan Digitalna / DW3 Online.
 
+## Unduh
+
+Halaman **[Releases](https://github.com/VorElze/dw3-auto-farm/releases)** berisi
+semua versi, lengkap dengan riwayat perubahannya. Setiap rilis punya dua berkas:
+
+| Berkas | Isi |
+|---|---|
+| `dw3-farm-gui.exe` | Aplikasi portable satu file — klik dua kali, GUI + skrip bot + ikon sudah di dalam. Ini yang dipakai pemakai biasa. |
+| `dw3-auto-farm-vX.Y.zip` | Paket lengkap: exe, `dw3-farm.ps1`, launcher `.cmd`, README, ikon, dan sumber GUI. Untuk yang mau lihat/ubah kode. |
+
+Versi terbaru selalu ditandai **Latest**. Versi lama tetap bisa diunduh, jadi
+kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
+
 ## Versi
 
 Banner saat start dan baris `done` di akhir log mencetak versi, jadi Anda selalu
@@ -32,6 +45,9 @@ done ver=2.1 window=1025px ... fish_casts=6 fish_reels=6
 | `v2.5` | Stop benar-benar melepas tombol: saat bot dimatikan GUI mengirim key-up untuk semua tombol yang dipakai bot, jadi karakter tidak lagi jalan sendiri setelah **HENTIKAN BOT**. |
 
 Ambil versi tertentu dengan `git checkout v2.0`.
+
+Rilis dan aturan update (tag + GitHub Release, wajib untuk semua PC) ada di
+[`docs/RELEASE.md`](docs/RELEASE.md) dan [`AGENTS.md`](AGENTS.md).
 
 ## Pakai di PC lain
 

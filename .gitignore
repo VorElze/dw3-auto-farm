@@ -9,3 +9,6 @@ dw3-gui.ini
 # Windows junk
 Thumbs.db
 desktop.ini
+
+# Release packaging (scripts/release.ps1)
+dist/
