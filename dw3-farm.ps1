@@ -20,8 +20,10 @@ $ErrorActionPreference = "Stop"
 # the flee-below-30% rule, v2.1 = -Seconds 0 (unlimited) and dark frames are no
 # longer mistaken for a minimized window, v2.2 = short alternating field taps so
 # the character jitters in place instead of walking into a portal, v2.3 = the log
-# folder is created on demand so callers can point -LogPath into logs\.
-$BotVersion = "2.3"
+# folder is created on demand so callers can point -LogPath into logs\, v2.6 =
+# panel keys advance on a step counter, so the MENANG! screen is dismissed
+# instead of being stuck on a never-repeating signature.
+$BotVersion = "2.6"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -347,7 +349,7 @@ $di = 0
 $deadline = if ($Seconds -le 0) { [DateTime]::MaxValue } else { (Get-Date).AddSeconds($Seconds) }
 $basics=0; $skillFired=0; $skillNotfound=0; $walks=0
 $heals=0; $healFails=0; $minHp=100; $unknown=0
-$unkSig=""; $unkSame=0
+$unkStep=0
 $turn = 0
 $noSkill = $false
 $skillMiss = 0
@@ -425,6 +427,11 @@ while ((Get-Date) -lt $deadline) {
   $map = [F17]::MapHeader($img)
   $bar = [F17]::BarWhite($img)
   $invPct = [F17]::InvPct($img)
+  # White glyphs of the MENANG! result panel: 534 on the victory screen at
+  # 1034x760, 0 on the field, in battle and in the bag. It is the only reliable
+  # separator, so the panel can be advanced immediately instead of waiting for
+  # a key cycle.
+  $win = [F17]::WinTitle($img)
   $hd  = [F17]::HpDs($img)
   $pl  = [F17]::Plate($img)
   $r = $pl[1]
@@ -444,37 +451,43 @@ while ((Get-Date) -lt $deadline) {
 
   # --- three signals only: the map header means "field", a readable action
   # plate means "our turn in battle", everything else is a panel or a
-  # transition. X is safe on every screen that can appear here (it closes the
-  # bag, cancels a dialog, and in battle only resets the cursor), so it is the
-  # default. Z is needed only by panels that X cannot dismiss (MENANG! /
-  # level-up), so it is released once per four identical frames: a bag gets
-  # closed by the first X and never sees a Z, which matters because Z on the
-  # bag opens "PAKAI KE SIAPA?" and a second Z there would spend a potion.
+  # transition. The MENANG! result panel has its own white title glyphs, so it
+  # is advanced immediately (see $win below). For every other panel the keys
+  # cycle X, Z, X, I, which guarantees that:
+  #   - bag     : Z opens "PAKAI KE SIAPA?", the next X cancels it, I closes
+  #               the bag - a potion is never spent;
+  #   - dialog  : X cancels, Z on the cleared screen is harmless;
+  #   - unknown : every screen gets a key within four steps.
+  # The step counter must NOT depend on identical frames. The MENANG! panel
+  # animates its BIT/EXP numbers, so invPct changes every frame; the old
+  # "press Z on the 4th identical frame" rule therefore pressed only X,
+  # forever, and the bot sat on the victory screen until the window changed.
   if ($map -lt 300 -and -not $turnReady) {
-    $sig = "$map|$r|$hp|$ds|$invPct"
-    if ($sig -ne $unkSig) { $unkSig = $sig; $unkSame = 0 }
-    $unkSame++
     $unknown++
-    # No colour or band can separate the inventory from the MENANG! panel: both
-    # fill the item grid with maroon and both hide the HP bars at 1067x718
-    # (measured invPct 25 for the bag, 50 for MENANG!, and hp=-1 for both while
-    # the panel animates). Keys are therefore cycled X, I, X, Z: X cancels any
-    # dialog, I closes the bag, and Z is always preceded by an X so a Z can
-    # never confirm a second dialog. Every screen type gets its key within four
-    # steps and no pair of keys can sustain a loop.
-    switch ($unkSame % 4) {
-      1 { [F17]::Key($h, 0x58, 0x2D, $false) }
-      2 { [F17]::Key($h, 0x49, 0x17, $false) }
-      3 { [F17]::Key($h, 0x58, 0x2D, $false) }
-      0 {
-        [F17]::Key($h, 0x5A, 0x2C, $false)
-        "$ts,panel_advance,$hp,$ds,-,Z after $unkSame frames" | Add-Content $LogPath
-      }
+    # MENANG!/level-up is recognised by its white title glyphs (measured 534,
+    # zero everywhere else). Z is the "lanjut" key there, so press it at once:
+    # the result pages close in under a second instead of waiting for the
+    # X, Z, X, I cycle.
+    if ($win -ge 200) {
+      [F17]::Key($h, 0x5A, 0x2C, $false)
+      "$ts,panel_advance,$hp,$ds,-,MENANG win=$win" | Add-Content $LogPath
+      Start-Sleep -Milliseconds 450
+      continue
+    }
+    $unkStep++
+    $mod = $unkStep % 4
+    if ($mod -eq 2) {
+      [F17]::Key($h, 0x5A, 0x2C, $false)
+      "$ts,panel_advance,$hp,$ds,-,Z step $unkStep" | Add-Content $LogPath
+    } elseif ($mod -eq 0) {
+      [F17]::Key($h, 0x49, 0x17, $false)
+    } else {
+      [F17]::Key($h, 0x58, 0x2D, $false)
     }
     Start-Sleep -Milliseconds 700
     continue
   }
-  $unknown = 0; $unkSig = ""; $unkSame = 0
+  $unknown = 0; $unkStep = 0
 
   # --- field -------------------------------------------------------------
   if ($map -ge 300) {

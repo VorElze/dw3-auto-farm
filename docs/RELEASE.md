@@ -92,3 +92,4 @@ exe, ±40–50 KB untuk zip).
 |---|---|
 | `v2.4` | GUI bertema Digimon World 3, ikon taskbar sendiri, log pindah ke `logs\` |
 | `v2.5` | HENTIKAN BOT melepas semua tombol → karakter langsung berhenti |
+| `v2.6` | Layar MENANG!/level-up langsung ditutup (dulu bot tertahan puluhan detik karena hanya tombol X yang tertekan) |

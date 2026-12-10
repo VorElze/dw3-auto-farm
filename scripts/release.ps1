@@ -60,7 +60,7 @@ if (-not $Existing) {
   if ($dirty.Count -gt 0) { "ada perubahan yang akan ikut di-commit:"; $dirty | ForEach-Object { "  $_" } }
 
   Step "build exe"
-  $out = & cmd /c '"' + (Join-Path $repo 'build-gui.cmd') + '"' 2>&1
+  $out = & (Join-Path $repo 'build-gui.cmd') 2>&1
   $out | Select-Object -Last 3 | ForEach-Object { "  $_" }
   if (-not ($out -match 'BUILD OK')) { Fail "build gagal" }
   if (-not (Test-Path (Join-Path $repo 'dw3-farm-gui.exe'))) { Fail "dw3-farm-gui.exe tidak dihasilkan" }

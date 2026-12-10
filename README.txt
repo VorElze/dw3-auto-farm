@@ -38,6 +38,8 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.6: layar MENANG!/level-up langsung ditutup (X, Z, X, I),
+      tidak lagi tertahan puluhan detik di tampilan selesai.
       Build ulang: build-gui.cmd (csc.exe bawaan Windows, tanpa install).
     Klik dua kali start-farm.cmd = jalan TERUS sampai Anda menutup
     jendela bot atau menekan Ctrl+C. (Versi lama berhenti sendiri

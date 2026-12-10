@@ -43,6 +43,7 @@ done ver=2.1 window=1025px ... fish_casts=6 fish_reels=6
 | `v2.3` | GUI portable `dw3-farm-gui.exe`: tombol Mulai Farm / Mulai Mancing / Stop, pengaturan tap & durasi, dan aktivitas bot, tanpa `.cmd`. |
 | `v2.4` | GUI dirombak jadi terminal bertema Digimon World 3: panel holo navy, aksen sirkuit cyan, tombol emas, meter HP/DS bersegmen, log aktivitas hidup, ikon taskbar sendiri, dan semua log bot pindah ke `logs\`. |
 | `v2.5` | Stop benar-benar melepas tombol: saat bot dimatikan GUI mengirim key-up untuk semua tombol yang dipakai bot, jadi karakter tidak lagi jalan sendiri setelah **HENTIKAN BOT**. |
+| `v2.6` | Bot tidak lagi tertahan di layar **MENANG!**: tombol panel sekarang bergiliran X, Z, X, I dihitung per langkah (bukan per "frame identik"), jadi layar selesai langsung ditutup kurang dari 2 detik. Dulu animasi angka BIT/EXP membuat deteksi frame-identik tidak pernah cocok, sehingga hanya X yang tertekan terus. |
 
 Ambil versi tertentu dengan `git checkout v2.0`.
 
