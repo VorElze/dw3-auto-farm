@@ -22,8 +22,11 @@ $ErrorActionPreference = "Stop"
 # the character jitters in place instead of walking into a portal, v2.3 = the log
 # folder is created on demand so callers can point -LogPath into logs\, v2.6 =
 # panel keys advance on a step counter, so the MENANG! screen is dismissed
-# instead of being stuck on a never-repeating signature.
-$BotVersion = "2.6"
+# instead of being stuck on a never-repeating signature, v2.7 = the fishing bar
+# is detected by its blue frame + lavender dead blocks + green zones, so the
+# bot reels only when the cursor really sits in a green zone and battles are no
+# longer mistaken for a bar.
+$BotVersion = "2.7"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -297,6 +300,58 @@ public class F17 {
       if(FGreen(r,g,bl)) cc=1; else if(FLav(r,g,bl)) cc=2; else if(FYellow(r,g,bl)) cc=3; } }
     return new int[]{bub,1,cur,known,cc,gS,gE,(yStart<0?0:yStart),span,bestRow};
   }
+  // ---- fishing timing bar -----------------------------------------------
+  // Measured on the real bar at 1034x760: a blue frame (57,41,181) with cyan
+  // trims (90,231,255), solid green segments (90,206,0), at least one lavender
+  // dead block (140,148,255) and a hollow white cursor whose two rails average
+  // to its centre. The old detector required a yellow block at the right end;
+  // that block is absent on this bar, so every real bar was rejected and the
+  // bot never pressed Space on it. The only rows the old rule matched were
+  // battle HUD rows (yellow digits + HP fill), which is why the log showed
+  // reels only during fights. Lavender plus green plus the blue frame together
+  // are unique to this widget and keep battle rows out.
+  static bool FBarBlue(int r,int g,int bl){ return Math.Abs(r-57)<=14&&Math.Abs(g-41)<=14&&bl>=150&&bl<=205; }
+  static bool FBarCyan(int r,int g,int bl){ return Math.Abs(r-90)<=18&&g>=205&&g<=245&&bl>=240; }
+  // Returns {present, cur, cc, row, extent, lavN, greenN, runMin, runMax}
+  public static int[] FishBar(Bitmap b) {
+    int W=b.Width,H=b.Height;
+    var data=b.LockBits(new Rectangle(0,0,W,H), System.Drawing.Imaging.ImageLockMode.ReadOnly, b.PixelFormat);
+    int stride=data.Stride, bpp=System.Drawing.Image.GetPixelFormatSize(b.PixelFormat)/8;
+    byte[] buf=new byte[stride*H]; Marshal.Copy(data.Scan0,buf,0,buf.Length); b.UnlockBits(data);
+    double sx=W/1300.0;
+    int x0=(int)(W*0.22), x1=(int)(W*0.78), y0=(int)(H*0.66), y1=(int)(H*0.88);
+    int bestS=-1,row=-1,ext=0,lavN=0,grN=0,barMin=0,barMax=0;
+    for(int y=y0;y<y1;y++){
+      int ro=y*stride, lav=0, grn=0, frame=0, xmin=99999, xmax=-1;
+      for(int x=x0;x<x1;x++){
+        int i=ro+x*bpp; int bl=buf[i],g=buf[i+1],r=buf[i+2];
+        bool gr=FGreen(r,g,bl), lv=FLav(r,g,bl), fr=FBarBlue(r,g,bl)||FBarCyan(r,g,bl);
+        if(gr) grn++;
+        if(lv) lav++;
+        if(fr) frame++;
+        if(gr||lv||fr){ if(x<xmin)xmin=x; if(x>xmax)xmax=x; }
+      }
+      int e=(xmax>=xmin?xmax-xmin:0);
+      if(lav>=6 && grn>=8 && frame>=4 && e>=(int)(100*sx) && e<=(int)(620*sx) && lav+grn>bestS){
+        bestS=lav+grn; row=y; ext=e; lavN=lav; grN=grn; barMin=xmin; barMax=xmax;
+      }
+    }
+    if(row<0) return new int[]{0,-1,0,-1,0,0,0,0,0};
+    int ro2=row*stride, wmin=99999, wmax=-1;
+    for(int x=barMin;x<=barMax;x++){ int i=ro2+x*bpp; if(FWhite(buf[i+2],buf[i+1],buf[i])){ if(x<wmin)wmin=x; if(x>wmax)wmax=x; } }
+    int cur=-1,cc=0,runMin=0,runMax=0;
+    if(wmax>=0 && (wmax-wmin)>=(int)(10*sx) && (wmax-wmin)<=(int)(38*sx)){
+      cur=(wmin+wmax)/2;
+      int i=ro2+cur*bpp; int bl=buf[i],g=buf[i+1],r=buf[i+2];
+      if(FGreen(r,g,bl)) cc=1; else if(FLav(r,g,bl)) cc=2;
+    }
+    if(cc==1){
+      runMin=cur; runMax=cur;
+      while(runMin>barMin){ int i=ro2+(runMin-1)*bpp; if(!FGreen(buf[i+2],buf[i+1],buf[i])) break; runMin--; }
+      while(runMax<barMax){ int i=ro2+(runMax+1)*bpp; if(!FGreen(buf[i+2],buf[i+1],buf[i])) break; runMax++; }
+    }
+    return new int[]{1,cur,cc,row,ext,lavN,grN,runMin,runMax};
+  }
 }
 '@ -ReferencedAssemblies System.Drawing
 
@@ -360,8 +415,8 @@ $darkFrames = 0
 $capFails = 0
 $inBattle = $false
 $w0 = 0
-$fishCasts=0; $fishReels=0; $greenStreak=0; $lastCast=(Get-Date).AddSeconds(-30)
-$barFrames=0; $castWaitUntil=[DateTime]::MinValue; $lastStep=(Get-Date); $reelWaitUntil=[DateTime]::MinValue
+$fishCasts=0; $fishReels=0; $lastCast=(Get-Date).AddSeconds(-30)
+$castWaitUntil=[DateTime]::MinValue; $lastStep=(Get-Date); $reelWaitUntil=[DateTime]::MinValue
 
 function Cap { param($hwnd) return [F17]::Cap($hwnd) }
 
@@ -439,8 +494,14 @@ while ((Get-Date) -lt $deadline) {
   # NB: do not name this $fish - it would collide with the -Fish switch
   # (PowerShell variables are case-insensitive) and the [switch] type
   # constraint would coerce the scan result to $false.
-  $fscan = $null
-  if ($Fish -and $map -ge 300) { $fscan = [F17]::FishScan($img) }
+  $fscan = $null; $fbar = $null
+  if ($Fish -and $map -ge 300) {
+    # The timing bar is checked first: it is cheap and its key press is time
+    # critical. The hook-bubble scan (whole playfield + flood fill) only runs
+    # while no bar is up, so the reel loop keeps a ~30 ms frame rate.
+    $fbar = [F17]::FishBar($img)
+    if ($fbar[0] -eq 0) { $fscan = [F17]::FishScan($img) }
+  }
   $img.Dispose()
 
   # A real turn also lights the hint row under the bar (measured 888..1250 at
@@ -546,44 +607,47 @@ while ((Get-Date) -lt $deadline) {
     # --- opportunistic fishing -------------------------------------------
     # Reached only when HP is safe (the heal block above returns first). While
     # the timing bar is up, reel; otherwise, if a fish bubble is present, cast.
-    # Reel only when the cursor centre has been green for two consecutive
-    # frames: at ~0.4 px/ms and ~55 ms between scans that puts the cursor well
-    # inside the zone, so the ~15 px of capture-to-key latency cannot drift it
-    # onto a dead (lavender) segment. After casting, stay put until the bar
-    # draws instead of walking off, and force a press if the bar lingers.
-    if ($null -ne $fscan) {
+    # The bar is a blue/green widget with a hollow two-rail cursor; cc=1 means
+    # the pixel between the rails is green. A green run of at least 12 px is
+    # required so the ~50 ms between capture and key press cannot drift the
+    # centre into the lavender dead zone. One press per bar, then wait: the bar
+    # lingers a moment after the press and a second Space would re-open it.
+    if ($null -ne $fbar) {
       $now = Get-Date
-      # One press per cast: the bar lingers a few frames after the press while
-      # the scene switches, and without this guard the next iteration would
-      # press again and re-open the minigame.
-      if ($now -lt $reelWaitUntil) { Start-Sleep -Milliseconds 120; continue }
-      $barUp = ($fscan[1] -eq 1 -and $fscan[3] -eq 1)
-      if ($barUp) {
-        $castWaitUntil = [DateTime]::MinValue
-        $barFrames++
-        if ($fscan[4] -eq 1) { $greenStreak++ } else { $greenStreak = 0 }
-        if ($greenStreak -ge 2 -or $barFrames -gt 400) {
+      if ($fbar[0] -eq 1) {
+        if ($now -lt $reelWaitUntil) { Start-Sleep -Milliseconds 40; continue }
+        if ($fbar[2] -eq 1 -and ($fbar[8] - $fbar[7]) -ge (6 * $sx)) {
           [F17]::Key($h, 0x20, 0x39, $false)
           $fishReels++
-          "$ts,fish_reel,$hp,$ds,-,cursor=$($fscan[2]) green=$($fscan[5])..$($fscan[6])" | Add-Content $LogPath
-          "$ts FISH reel cursor=$($fscan[2]) green=$($fscan[5])..$($fscan[6])"
-          $greenStreak = 0; $barFrames = 0
+          "$ts,fish_reel,$hp,$ds,-,cursor=$($fbar[1]) green=$($fbar[7])..$($fbar[8])" | Add-Content $LogPath
+          "$ts FISH reel cursor=$($fbar[1]) green=$($fbar[7])..$($fbar[8])"
           $reelWaitUntil = $now.AddMilliseconds(2500)
-          Start-Sleep -Milliseconds 900
+          # Watch the bar close instead of poking Space again: the minigame
+          # keeps drawing for a moment after a hit, and a second Space inside
+          # that window restarts the cast instead of landing the fish.
+          $closeBy = $now.AddMilliseconds(2500)
+          while ((Get-Date) -lt $closeBy) {
+            $c = Cap $h
+            if ($null -eq $c) { Start-Sleep -Milliseconds 60; continue }
+            $still = ([F17]::FishBar($c))[0]
+            $c.Dispose()
+            if ($still -eq 0) { break }
+            Start-Sleep -Milliseconds 60
+          }
           continue
         }
-        Start-Sleep -Milliseconds 50
+        Start-Sleep -Milliseconds 30
         continue
       }
-      $barFrames = 0; $greenStreak = 0
+      if ($now -lt $reelWaitUntil) { Start-Sleep -Milliseconds 60; continue }
       if ($now -lt $castWaitUntil) {
-        Start-Sleep -Milliseconds 120
+        Start-Sleep -Milliseconds 80
         continue
       }
       if ($fscan[0] -ge $FishBubble -and ($now - $lastCast).TotalSeconds -gt 3) {
         [F17]::Key($h, 0x20, 0x39, $false)
         $fishCasts++; $lastCast = $now
-        $castWaitUntil = $now.AddMilliseconds(2200)
+        $castWaitUntil = $now.AddMilliseconds(20000)
         "$ts,fish_cast,$hp,$ds,-,bubble=$($fscan[0])" | Add-Content $LogPath
         "$ts FISH cast bubble=$($fscan[0])"
         Start-Sleep -Milliseconds 400

@@ -40,6 +40,9 @@ CARA PAKAI
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
       v2.6: layar MENANG!/level-up langsung ditutup (X, Z, X, I),
       tidak lagi tertahan puluhan detik di tampilan selesai.
+      v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
+      hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
+      battle tidak lagi disalahartikan sebagai bar mancing.
       Build ulang: build-gui.cmd (csc.exe bawaan Windows, tanpa install).
     Klik dua kali start-farm.cmd = jalan TERUS sampai Anda menutup
     jendela bot atau menekan Ctrl+C. (Versi lama berhenti sendiri
