@@ -14,7 +14,10 @@ param(
   [switch]$Existing
 )
 
-$ErrorActionPreference = 'Stop'
+# git menulis progres ke stderr; dengan ErrorActionPreference=Stop itu dianggap
+# error terminasi. Jadi error non-terminating dimatikan dan setiap perintah
+# eksternal dicek lewat $LASTEXITCODE.
+$ErrorActionPreference = 'Continue'
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
 
@@ -64,7 +67,7 @@ if (-not $Existing) {
 
   Step "commit + tag"
   git add -A
-  $subject = if ($Message) { "$tag: $Message" } elseif ($notes) { "$tag: $notes" } else { $tag }
+  $subject = if ($Message) { "${tag}: $Message" } elseif ($notes) { "${tag}: $notes" } else { $tag }
   git commit -m "$subject" 2>&1 | Out-Null
   if ($LASTEXITCODE -ne 0) { "tidak ada perubahan baru, memakai commit terakhir" }
   git tag -a $tag -m "$tag" 2>&1 | Out-Null
@@ -133,11 +136,12 @@ gh auth status 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail "gh belum login - jalankan 'gh auth login'" }
 
 gh release view $tag 2>&1 | Out-Null
+$releaseExists = ($LASTEXITCODE -eq 0)
 $isNewest = $true
 $allVersions = @(git tag --list 'v*' | ForEach-Object { $_.TrimStart('v') } |
   Where-Object { $_ -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_ })
 if ($allVersions.Count -gt 0 -and $allVersions[$allVersions.Count - 1] -ne $Version) { $isNewest = $false }
-if ($LASTEXITCODE -eq 0) {
+if ($releaseExists) {
   "release $tag sudah ada -> perbarui catatan + unggah ulang aset"
   gh release edit $tag --notes-file $notesFile 2>&1 | ForEach-Object { "  $_" }
   if (-not $isNewest) { gh release edit $tag --latest=false 2>&1 | ForEach-Object { "  $_" } }
@@ -150,15 +154,16 @@ if ($LASTEXITCODE -eq 0) {
 if ($LASTEXITCODE -ne 0) { Fail "pembuatan release gagal" }
 
 Step "verifikasi"
-gh release view $tag --json url,name,tagName,isLatest,assets |
+gh release view $tag --json url,name,tagName,assets |
   ForEach-Object { $_ } |
   ConvertFrom-Json |
   ForEach-Object {
     "url     : $($_.url)"
-    "latest  : $($_.isLatest)"
     "aset    :"
     $_.assets | ForEach-Object { "  - $($_.name)  ($([Math]::Round($_.size / 1KB)) KB)" }
   }
+"daftar rilis terbaru:"
+gh release list --limit 5 2>&1 | ForEach-Object { "  $_" }
 
 Write-Host ""
 Write-Host "SELESAI: rilis $tag siap diunduh." -ForegroundColor Green
