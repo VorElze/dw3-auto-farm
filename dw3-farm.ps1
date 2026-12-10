@@ -25,8 +25,10 @@ $ErrorActionPreference = "Stop"
 # instead of being stuck on a never-repeating signature, v2.7 = the fishing bar
 # is detected by its blue frame + lavender dead blocks + green zones, so the
 # bot reels only when the cursor really sits in a green zone and battles are no
-# longer mistaken for a bar.
-$BotVersion = "2.7"
+# longer mistaken for a bar, v2.8 = the bar is found anywhere on screen (it
+# follows the character, not the centre of the window) and the cast is
+# retried blind when the hook icon stays hidden.
+$BotVersion = "2.8"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -301,56 +303,58 @@ public class F17 {
     return new int[]{bub,1,cur,known,cc,gS,gE,(yStart<0?0:yStart),span,bestRow};
   }
   // ---- fishing timing bar -----------------------------------------------
-  // Measured on the real bar at 1034x760: a blue frame (57,41,181) with cyan
-  // trims (90,231,255), solid green segments (90,206,0), at least one lavender
-  // dead block (140,148,255) and a hollow white cursor whose two rails average
-  // to its centre. The old detector required a yellow block at the right end;
-  // that block is absent on this bar, so every real bar was rejected and the
-  // bot never pressed Space on it. The only rows the old rule matched were
-  // battle HUD rows (yellow digits + HP fill), which is why the log showed
-  // reels only during fights. Lavender plus green plus the blue frame together
-  // are unique to this widget and keep battle rows out.
-  static bool FBarBlue(int r,int g,int bl){ return Math.Abs(r-57)<=14&&Math.Abs(g-41)<=14&&bl>=150&&bl<=205; }
-  static bool FBarCyan(int r,int g,int bl){ return Math.Abs(r-90)<=18&&g>=205&&g<=245&&bl>=240; }
-  // Returns {present, cur, cc, row, extent, lavN, greenN, runMin, runMax}
+  // Measured on the real bar at 1034x760: a blue frame (57,41,181), cyan trims
+  // (90,231,255), solid green zones (90,206,0) and a hollow cursor with white
+  // and grey rails. Those exact colours in one row keep battle HUD rows out.
+  static bool FBarBlue(int r,int g,int bl){ return Math.Abs(r-57)<=6&&Math.Abs(g-41)<=6&&bl>=165&&bl<=200; }
+  static bool FBarGrey(int r,int g,int bl){ return Math.Abs(r-148)<=6&&Math.Abs(g-148)<=6&&Math.Abs(bl-148)<=6; }
+  static bool FBarCyan(int r,int g,int bl){ return Math.Abs(r-90)<=8&&Math.Abs(g-231)<=10&&bl>=245; }
+  // Returns {present, cur, cc, row, extent, blueN, greenN, cyanN, wgN, runMin, runMax}
+  // The widget is drawn around the player, so the whole playfield is scanned.
+  // A real bar is proven by three exact colours in one row: its blue frame
+  // (57,41,181), cyan trims (90,231,255) and solid green zones (90,206,0), plus
+  // a hollow cursor of white/grey rails. Earlier revisions also demanded a
+  // lavender block; that block only exists on some casts, so bars without it
+  // were missed and the bot sat on "no hook" while a bar was on screen.
   public static int[] FishBar(Bitmap b) {
     int W=b.Width,H=b.Height;
     var data=b.LockBits(new Rectangle(0,0,W,H), System.Drawing.Imaging.ImageLockMode.ReadOnly, b.PixelFormat);
     int stride=data.Stride, bpp=System.Drawing.Image.GetPixelFormatSize(b.PixelFormat)/8;
     byte[] buf=new byte[stride*H]; Marshal.Copy(data.Scan0,buf,0,buf.Length); b.UnlockBits(data);
     double sx=W/1300.0;
-    int x0=(int)(W*0.22), x1=(int)(W*0.78), y0=(int)(H*0.66), y1=(int)(H*0.88);
-    int bestS=-1,row=-1,ext=0,lavN=0,grN=0,barMin=0,barMax=0;
+    int x0=(int)(W*0.04), x1=(int)(W*0.96), y0=(int)(H*0.55), y1=(int)(H*0.95);
+    int best=-1,row=-1,ext=0,blN=0,grN=0,cyN=0,wgN=0,barMin=0,barMax=0;
     for(int y=y0;y<y1;y++){
-      int ro=y*stride, lav=0, grn=0, frame=0, xmin=99999, xmax=-1;
+      int ro=y*stride, bl=0, gr=0, cy=0, wg=0, xmin=99999, xmax=-1;
       for(int x=x0;x<x1;x++){
-        int i=ro+x*bpp; int bl=buf[i],g=buf[i+1],r=buf[i+2];
-        bool gr=FGreen(r,g,bl), lv=FLav(r,g,bl), fr=FBarBlue(r,g,bl)||FBarCyan(r,g,bl);
-        if(gr) grn++;
-        if(lv) lav++;
-        if(fr) frame++;
-        if(gr||lv||fr){ if(x<xmin)xmin=x; if(x>xmax)xmax=x; }
+        int i=ro+x*bpp; int b1=buf[i],g1=buf[i+1],r1=buf[i+2];
+        bool blue=FBarBlue(r1,g1,b1), cyan=FBarCyan(r1,g1,b1), green=FGreen(r1,g1,b1);
+        if(green) gr++;
+        if(blue) bl++;
+        if(cyan) cy++;
+        if(FWhite(r1,g1,b1)||FBarGrey(r1,g1,b1)) wg++;
+        if(blue||cyan||green){ if(x<xmin)xmin=x; if(x>xmax)xmax=x; }
       }
       int e=(xmax>=xmin?xmax-xmin:0);
-      if(lav>=6 && grn>=8 && frame>=4 && e>=(int)(100*sx) && e<=(int)(620*sx) && lav+grn>bestS){
-        bestS=lav+grn; row=y; ext=e; lavN=lav; grN=grn; barMin=xmin; barMax=xmax;
+      if(bl>=10 && gr>=15 && cy>=6 && e>=(int)(100*sx) && e<=(int)(640*sx) && gr+cy>best){
+        best=gr+cy; row=y; ext=e; blN=bl; grN=gr; cyN=cy; wgN=wg; barMin=xmin; barMax=xmax;
       }
     }
-    if(row<0) return new int[]{0,-1,0,-1,0,0,0,0,0};
+    if(row<0) return new int[]{0,-1,0,-1,0,0,0,0,0,0,0};
     int ro2=row*stride, wmin=99999, wmax=-1;
     for(int x=barMin;x<=barMax;x++){ int i=ro2+x*bpp; if(FWhite(buf[i+2],buf[i+1],buf[i])){ if(x<wmin)wmin=x; if(x>wmax)wmax=x; } }
-    int cur=-1,cc=0,runMin=0,runMax=0;
-    if(wmax>=0 && (wmax-wmin)>=(int)(10*sx) && (wmax-wmin)<=(int)(38*sx)){
+    int cur=-1,cc=0,rMin=0,rMax=0;
+    if(wmax>=0 && (wmax-wmin)>=(int)(10*sx) && (wmax-wmin)<=(int)(40*sx)){
       cur=(wmin+wmax)/2;
-      int i=ro2+cur*bpp; int bl=buf[i],g=buf[i+1],r=buf[i+2];
-      if(FGreen(r,g,bl)) cc=1; else if(FLav(r,g,bl)) cc=2;
+      int i=ro2+cur*bpp; int b1=buf[i],g1=buf[i+1],r1=buf[i+2];
+      if(FGreen(r1,g1,b1)) cc=1; else if(FLav(r1,g1,b1)) cc=2; else if(FBarBlue(r1,g1,b1)) cc=3;
     }
     if(cc==1){
-      runMin=cur; runMax=cur;
-      while(runMin>barMin){ int i=ro2+(runMin-1)*bpp; if(!FGreen(buf[i+2],buf[i+1],buf[i])) break; runMin--; }
-      while(runMax<barMax){ int i=ro2+(runMax+1)*bpp; if(!FGreen(buf[i+2],buf[i+1],buf[i])) break; runMax++; }
+      rMin=cur; rMax=cur;
+      while(rMin>barMin){ int i=ro2+(rMin-1)*bpp; if(!FGreen(buf[i+2],buf[i+1],buf[i])) break; rMin--; }
+      while(rMax<barMax){ int i=ro2+(rMax+1)*bpp; if(!FGreen(buf[i+2],buf[i+1],buf[i])) break; rMax++; }
     }
-    return new int[]{1,cur,cc,row,ext,lavN,grN,runMin,runMax};
+    return new int[]{1,cur,cc,row,ext,blN,grN,cyN,wgN,rMin,rMax};
   }
 }
 '@ -ReferencedAssemblies System.Drawing
@@ -616,11 +620,11 @@ while ((Get-Date) -lt $deadline) {
       $now = Get-Date
       if ($fbar[0] -eq 1) {
         if ($now -lt $reelWaitUntil) { Start-Sleep -Milliseconds 40; continue }
-        if ($fbar[2] -eq 1 -and ($fbar[8] - $fbar[7]) -ge (6 * $sx)) {
+        if ($fbar[2] -eq 1 -and ($fbar[10] - $fbar[9]) -ge (5 * $sx)) {
           [F17]::Key($h, 0x20, 0x39, $false)
           $fishReels++
-          "$ts,fish_reel,$hp,$ds,-,cursor=$($fbar[1]) green=$($fbar[7])..$($fbar[8])" | Add-Content $LogPath
-          "$ts FISH reel cursor=$($fbar[1]) green=$($fbar[7])..$($fbar[8])"
+          "$ts,fish_reel,$hp,$ds,-,cursor=$($fbar[1]) green=$($fbar[9])..$($fbar[10])" | Add-Content $LogPath
+          "$ts FISH reel cursor=$($fbar[1]) green=$($fbar[9])..$($fbar[10])"
           $reelWaitUntil = $now.AddMilliseconds(2500)
           # Watch the bar close instead of poking Space again: the minigame
           # keeps drawing for a moment after a hit, and a second Space inside
@@ -650,6 +654,19 @@ while ((Get-Date) -lt $deadline) {
         $castWaitUntil = $now.AddMilliseconds(20000)
         "$ts,fish_cast,$hp,$ds,-,bubble=$($fscan[0])" | Add-Content $LogPath
         "$ts FISH cast bubble=$($fscan[0])"
+        Start-Sleep -Milliseconds 400
+        continue
+      }
+      # Safety net: the hook icon can sit behind a HUD panel or another sprite,
+      # so the bubble test may never fire even though the water is right there.
+      # Away from water a Space press does nothing, so retry blind every 25 s
+      # instead of printing "no hook" forever.
+      if (($now - $lastCast).TotalSeconds -gt 25) {
+        [F17]::Key($h, 0x20, 0x39, $false)
+        $fishCasts++; $lastCast = $now
+        $castWaitUntil = $now.AddMilliseconds(20000)
+        "$ts,fish_cast,$hp,$ds,-,bubble=0 blind retry" | Add-Content $LogPath
+        "$ts FISH cast (hook icon hidden - blind retry)"
         Start-Sleep -Milliseconds 400
         continue
       }

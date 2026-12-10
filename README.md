@@ -45,6 +45,7 @@ done ver=2.1 window=1025px ... fish_casts=6 fish_reels=6
 | `v2.5` | Stop benar-benar melepas tombol: saat bot dimatikan GUI mengirim key-up untuk semua tombol yang dipakai bot, jadi karakter tidak lagi jalan sendiri setelah **HENTIKAN BOT**. |
 | `v2.6` | Bot tidak lagi tertahan di layar **MENANG!**: tombol panel sekarang bergiliran X, Z, X, I dihitung per langkah (bukan per "frame identik"), jadi layar selesai langsung ditutup kurang dari 2 detik. Dulu animasi angka BIT/EXP membuat deteksi frame-identik tidak pernah cocok, sehingga hanya X yang tertekan terus. |
 | `v2.7` | Mode mancing benar-benar memancing: bar timing dikenali dari rangka biru + blok lavender + zona hijau (layar battle tidak lagi disalahartikan sebagai bar), Space ditekan **hanya saat kursor ada di zona hijau** dengan lebar zona minimal, cast menunggu gigitan sampai 20 detik tanpa menekan ulang, dan setelah kena bar dipantau sampai tertutup supaya tidak tertekan dua kali. |
+| `v2.8` | Bar mancing sekarang dicari di **seluruh layar**, bukan hanya jalur tengah: bar digambar mengikuti posisi karakter, jadi kalau karakter berdiri di tepi kanan/kiri air, bar lama tidak terdeteksi dan bot berhenti dengan tulisan *fish no hook* padahal bar ada di layar. Syarat blok lavender juga dihapus (tidak semua cast punya blok itu); bar kini cukup dikenali dari rangka biru + trim cyan + zona hijau + kursor putih/abu. Rentang tinggi diperlebar, dan kalau ikon kail tertutup HUD, bot tetap cast ulang tiap 25 detik. |
 
 Ambil versi tertentu dengan `git checkout v2.0`.
 

@@ -43,6 +43,12 @@ CARA PAKAI
       v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
       hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
       battle tidak lagi disalahartikan sebagai bar mancing.
+      v2.8: bar mancing dicari di seluruh layar (bar mengikuti posisi
+      karakter), jadi tidak lagi berhenti dengan "fish no hook" saat bar
+      muncul di tepi kanan/kiri. Syarat blok lavender dihapus (tidak semua
+      cast punya blok itu); bar cukup dikenali dari rangka biru + trim cyan
+      + zona hijau + kursor putih/abu. Cast dicoba ulang tiap 25 detik
+      kalau ikon kail tertutup HUD.
       Build ulang: build-gui.cmd (csc.exe bawaan Windows, tanpa install).
     Klik dua kali start-farm.cmd = jalan TERUS sampai Anda menutup
     jendela bot atau menekan Ctrl+C. (Versi lama berhenti sendiri
