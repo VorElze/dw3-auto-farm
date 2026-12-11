@@ -41,7 +41,15 @@ $ErrorActionPreference = "Stop"
 # the partner walks a skill ladder from the strongest slot down instead of
 # latching on the basic attack, and re-probes the top slot after 8 basics so a
 # status that wears off is picked up again.
-$BotVersion = "2.12"
+# v2.13 = the chat entry at the bottom right can hold keyboard focus, and while
+# it does it types every posted key into itself instead of the game (measured on
+# the live client: "adwsadwsadws..." in the box while the character stood still
+# and HP/DS never moved again). Enter is what focuses it when no dialog is up,
+# so the key ladder now posts '2' before Enter, closes the box right after
+# Enter, and the main loop Escapes a focused box before sending anything else.
+# The freeze clock also keys on HP/DS alone: the plate width jitters on one
+# unchanged screen, and that jitter reset the timer so the 20 s rung never ran.
+$BotVersion = "2.13"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -177,14 +185,76 @@ public class F17 {
     // band swallowed the right-arrow glyph and reported 185 instead of 48.
     double sy = cb / (double)REF_CB;
     int y0=cb-(int)(98*sy), y1=cb-(int)(86*sy), hw=(int)(160*sx);
-    int mn=99999, mx=-1;
-    for (int y=y0;y<=y1;y++) for (int x=cx-hw;x<=cx+hw;x++) {
-      if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
-      if (c.R>=190&&c.G>=150&&c.B>=120) { if(x<mn)mn=x; if(x>mx)mx=x; }
+    int mn=99999, mx=-1, tot=0, dark=0;
+    for (int y=y0;y<=y1;y++) {
+      int rt=0, rd=0, rmn=99999, rmx=-1;
+      for (int x=cx-hw;x<=cx+hw;x++) {
+        if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+        rt++;
+        if (Math.Max(c.R,Math.Max(c.G,c.B)) < 100) rd++;
+        if (c.R>=190&&c.G>=150&&c.B>=120) { if(x<rmn)rmn=x; if(x>rmx)rmx=x; }
+      }
+      tot+=rt; dark+=rd;
+      // Glyphs only count on a row that is mostly dark: they are drawn on the
+      // command bar, never on pale ground. On the Mushroom map the pale floor
+      // and the top edge of the slot row light up rows that are only 37-39 %
+      // dark, and they used to read as a 116-153 px "label" - the bot then
+      // fought an empty field in a two-second battle_start/panel_advance loop
+      // for minutes. Real label rows measure 63-86 % dark.
+      if (rt==0 || rd*100 < rt*55) continue;
+      if (rmn<mn) mn=rmn;
+      if (rmx>mx) mx=rmx;
     }
     int span = mx<0 ? 0 : mx-mn+1;
+    // Anything that still fills most of the band is scenery, not a label.
+    if (tot>0 && (dark*100 < tot*40 || span*100 > (hw*2)*60)) return new int[]{span, 0};
     int r = span==0 ? 0 : (int)Math.Round(span/sx);
     return new int[]{span, r};
+  }
+
+  // Gold frame around the battle command bar. A label alone is not proof of a
+  // turn: on the Mushroom map the pale pavement sits in the same band and reads
+  // as a 49..110 px "label" with the bar detector also clearing its threshold,
+  // so the bot fought an empty field for minutes. The gold frame is drawn only
+  // while the command bar is up. Measured live at 1025x672: 130..253 gold pixels
+  // with a 120..253 px span on real turns (dw3-live2, dw3-live3, samples2), and
+  // exactly 0 on 20 field frames of the same map.
+  public static int[] BarGold(Bitmap b) {
+    int cb=CB, cx=b.Width/2; double sx=Sx(b), sy=cb/(double)REF_CB;
+    int y0=cb-(int)(98*sy), y1=cb-(int)(86*sy), hw=(int)(160*sx);
+    int n=0, mn=99999, mx=-1;
+    for (int y=y0;y<=y1;y++) for (int x=cx-hw;x<=cx+hw;x++) {
+      if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+      if (c.R>=190&&c.G>=140&&c.B<=135&&(c.R-c.B)>=70) {
+        n++; if(x<mn)mn=x; if(x>mx)mx=x;
+      }
+    }
+    return new int[]{n, mx<0 ? 0 : mx-mn+1};
+  }
+  // White typed text inside the chat entry at the bottom right. While that box
+  // holds keyboard focus every posted key is typed into it instead of reaching
+  // the game: the live client showed "adwsadws..." in the box (the walker's
+  // W/A/S/D) while the character stood still and no battle turn resolved.
+  // Esc closes the entry. The idle placeholder "Ketik pesan..." is dim (no
+  // pixel reaches 200), so a bright glyph run inside a mostly dark box is the
+  // difference between idle and focused-with-text. A solid bright bar (the
+  // battle hint row) is rejected by the dark/bright ratio.
+  public static int ChatTyped(Bitmap b) {
+    int cb=CB;
+    double sy = cb / (double)REF_CB;
+    int x0=(int)(b.Width*0.78), x1=(int)(b.Width*0.985);
+    int y0=cb-(int)(72*sy), y1=cb-(int)(57*sy);
+    int bright=0, dark=0, tot=0;
+    for (int y=y0;y<=y1;y++) for (int x=x0;x<=x1;x++) {
+      if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+      int v=Math.Max(c.R,Math.Max(c.G,c.B));
+      tot++;
+      if (v<100) dark++;
+      if (v>=200 && Math.Abs(c.R-c.G)<30 && Math.Abs(c.G-c.B)<30) bright++;
+    }
+    if (tot==0 || dark*100 < tot*55) return 0;
+    if (bright*100 > tot*35) return 0;
+    return bright;
   }
   // white text just above the bar: high in battle, absent in the field
   public static int BarWhite(Bitmap b) {
@@ -523,18 +593,46 @@ $fieldRuns = 0
 # and a dialog raised by a status ("tidak bisa memakai skill") ignores Z alone.
 # That was the freeze: the plate collapsed to 1-3 px, the hint row stayed lit,
 # and every posted Z was dropped, so nothing in the frame ever changed again.
-# Level 1 = Z only (the normal case), 2 = Z then Enter, 3 = Z, Enter, '2'.
+# Level 1 = Z only (the normal case), 2 = Z then '2', 3 = Z, '2' then Enter.
+#
+# Enter comes last for a reason: with no dialog up it does not confirm anything,
+# it opens the chat entry, and a focused entry eats every later key. Measured on
+# the live client at 1025x672: Enter turned ChatTyped from 0 to 304 while Z and
+# '2' left it at 0. So nothing is posted after Enter, and the box is closed again
+# immediately (see CloseChat).
 function Confirm { param($hwnd, $level = 1)
   [F17]::Key($hwnd, 0x5A, 0x2C, $false)
   Start-Sleep -Milliseconds 700
   if ($level -ge 2) {
-    [F17]::Key($hwnd, 0x0D, 0x1C, $false)
-    Start-Sleep -Milliseconds 600
-  }
-  if ($level -ge 3) {
     [F17]::Key($hwnd, 0x32, 0x03, $false)
     Start-Sleep -Milliseconds 600
   }
+  if ($level -ge 3) {
+    [F17]::Key($hwnd, 0x0D, 0x1C, $false)
+    Start-Sleep -Milliseconds 600
+    [void](CloseChat $hwnd)
+  }
+}
+
+# A focused chat entry is the worst state the bot can reach: it swallows every
+# key - Z, X, the arrows and the walker's W/A/S/D - so the game goes nowhere.
+# That is the shape of farm-092849.log: 92 s in a battle frame (plate 122) with
+# HP 84 / DS 64 frozen, 24 attack turns and not one skill fired. Esc closes the
+# entry (verified live: the placeholder comes back and the field responds), but
+# the typed text stays in the box, so a later Enter re-opens it with the same
+# junk - hence Esc after every Enter, never before.
+# ChatTyped reads 0 on an idle box, 39 on a focused empty one (the caret) and
+# 316 with text in it; 40 ref-px² sits between the idle and the caret.
+function CloseChat { param($hwnd)
+  $c = [F17]::Cap($hwnd)
+  if ($null -eq $c) { return $false }
+  $on = [F17]::ChatTyped($c); $sx = $c.Width / 1300.0
+  $c.Dispose()
+  if ($on -lt [int](40 * $sx * $sx)) { return $false }
+  [F17]::Key($hwnd, 0x1B, 0x01, $false)
+  Start-Sleep -Milliseconds 300
+  "$(Get-Date -Format 'HH:mm:ss'),chat_lock,$script:hp,$script:ds,-,chat entry focused after Enter (bright=$on) -> Esc" | Add-Content $script:LogPath
+  return $true
 }
 
 function Cap { param($hwnd)
@@ -629,8 +727,10 @@ while ((Get-Date) -lt $deadline) {
   # separator, so the panel can be advanced immediately instead of waiting for
   # a key cycle.
   $win = [F17]::WinTitle($img)
+  $chat = [F17]::ChatTyped($img)
   $hd  = [F17]::HpDs($img)
   $pl  = [F17]::Plate($img)
+  $gold = [F17]::BarGold($img)
   $r = $pl[1]
   $hp = $hd[0]; $ds = $hd[1]
   # A bar with almost no fill cannot be measured: at 2/1064 DS the fill is two
@@ -655,7 +755,41 @@ while ((Get-Date) -lt $deadline) {
   # 1616, 752 at 1300); the in-battle item submenu keeps the tan label but
   # drops that row to 273. The threshold is scaled by sx squared because it is
   # a pixel count over a two-dimensional region.
-  $turnReady = ($r -gt 0 -and $bar -ge (400 * $sx * $sx))
+  #
+  # The label must be at least 20 ref-px wide. A real one measures 61 at slot 1
+  # and never below ~30, while the field carries a 5 px bright run in the same
+  # band (measured live, 09:50:33 and 09:55:25) and a bright map behind it also
+  # cleared $bar. With r>0 the bot declared a battle on the field and posted
+  # X/Right/Z, and the Enter of the stall ladder then focused the chat entry,
+  # which swallowed every later key.
+  #
+  # The one exception is a dialog over a battle we are already fighting: it
+  # hides the label, so the plate collapses to 1..3 px while the hint row stays
+  # lit. That state only exists mid-fight, and the field never reads below 5, so
+  # $inBattle is what separates the two (without it the silenced-partner dialog
+  # was taken for the field and the bot walked away from its own fight).
+  #
+  # A full-width label also needs the gold frame of the command bar. The pale
+  # pavement of the Mushroom map fills the same band with grey pixels (measured
+  # live: plate 49..110, bar >= 400*sx^2) and produced 86 false "turns" in 95 s,
+  # each one spending a V-Breath on nothing. The gold frame measured 0 on every
+  # one of those field frames and 130..253 px on every real turn, so it is the
+  # one signal that separates the two.
+  $goldOk = ($gold[0] -ge [int](40 * $sx * $sx)) -and ($gold[1] -ge [int](50 * $sx))
+  $turnReady = ($bar -ge (400 * $sx * $sx)) -and (($r -ge 20 -and $goldOk) -or ($inBattle -and $r -ge 1 -and $r -le 3))
+
+  # A focused chat entry eats every key. Measured on the live client: the field
+  # walker's W/A/S/D appeared as "adwsadws..." inside the box while the
+  # character never moved, and HP/DS never changed again. Esc closes the entry
+  # (verified: the placeholder returns and the field responds again), so do it
+  # before any other key is posted.
+  if ($chat -ge [int](40 * $sx * $sx)) {
+    [F17]::Key($h, 0x1B, 0x01, $false)
+    "$ts,chat_lock,$hp,$ds,-,chat entry focused (bright=$chat) -> Esc" | Add-Content $LogPath
+    "$ts CHAT entry was focused (bright=$chat) - Esc sent"
+    Start-Sleep -Milliseconds 250
+    continue
+  }
 
   # --- three signals only: the map header means "field", a readable action
   # plate means "our turn in battle", everything else is a panel or a
@@ -703,6 +837,15 @@ while ((Get-Date) -lt $deadline) {
   # Two clean frames in a row are required, which is what stops the bag from
   # being opened in the middle of a battle.
   if ($map -ge 300 -and -not $turnReady) { $fieldRuns++ } else { $fieldRuns = 0 }
+  # One clean field frame is not enough to call it the field (the map header
+  # bleeds through the battle HUD), but it IS enough to stop treating the frame
+  # as a battle. Falling through pressed X, six Rights and Z on the field, and
+  # on a field frame with low HP that turned into a "flee" over nothing (fake
+  # field, 10:13:55: battle_start, flee, then the walker). A real turn always
+  # carries the action label, so no turn is missed by waiting one frame.
+  if ($map -ge 300 -and -not $turnReady -and $fieldRuns -lt 2) {
+    Start-Sleep -Milliseconds 120; continue
+  }
   if ($fieldRuns -ge 2) {
     if ($inBattle) {
       $inBattle = $false; $skillIdx = 0; $skillMiss = 0; $prevDs = -1; $basicRun = 0
@@ -906,7 +1049,12 @@ while ((Get-Date) -lt $deadline) {
   # frozen. Confirm the dialog instead of cancelling it. A real action bar also
   # reads narrow (20, 30) before its label settles, so the test needs the full
   # 1..3 collapse AND four seconds without any change.
-  $key = "$hp|$ds|$r"
+  # The plate width jitters between frames on one unchanged screen (measured
+  # 122, 112, 101, 132 within seven seconds), so keying the freeze timer on it
+  # reset $frozen before the 20 s rung ever fired: farm-092849 sat frozen at
+  # 84/64 for 92 s with zero stall rows. HP and DS only move when a turn really
+  # resolves, which is exactly what this timer must watch.
+  $key = "$hp|$ds"
   if ($key -ne $turnKey) {
     $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0; $dialogTries = 0
   }
@@ -952,12 +1100,16 @@ while ((Get-Date) -lt $deadline) {
       [F17]::KeyUp($h, $k[0], $k[1])
     }
     Start-Sleep -Milliseconds 300
-    # Level 2 also posts Enter: the game's hint row says "2/Enter konfirmasi",
-    # and a status dialog ("bisu"/silenced skill) drops a bare Z on the floor.
-    Confirm $h 2
+    # Level 3 posts Enter and '2' too: the game's hint row says
+    # "2/Enter konfirmasi", and a status dialog ("bisu"/silenced skill) drops a
+    # bare Z on the floor.
+    Confirm $h 3
     "$ts,stuck_flush,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
-    "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release + Enter"
-    $turnKey = ""; continue
+    "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release + Enter + 2"
+    # Do NOT clear $turnKey here. Clearing it restarted the clock, so the 20 s
+    # rung repeated forever and the 40/60/80 rungs never ran: farm-082929 shows
+    # 31 stuck_flush rows and zero stuck_tukar/stuck_kabur in eleven minutes.
+    continue
   }
   if ($frozen -ge 40 -and $stuckStage -lt 2) {
     # The partner digimon is the usual culprit: it never acts, so the turn never
@@ -974,7 +1126,10 @@ while ((Get-Date) -lt $deadline) {
     Confirm $h 3
     "$ts,stuck_tukar,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
     "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds%) -> Tukar digimon"
-    $turnKey = ""; continue
+    # Do not clear $turnKey: the key is HP|DS, so a turn that really resolves
+    # clears it by itself. Clearing it here restarted the clock and $stuckStage,
+    # so the ladder looped flush -> Tukar -> flush and never reached Kabur.
+    continue
   }
   if ($frozen -ge 60 -and $stuckStage -lt 3) {
     # Still frozen after the swap: leave the fight. A stuck battle earns nothing
@@ -991,7 +1146,7 @@ while ((Get-Date) -lt $deadline) {
     Confirm $h 3
     "$ts,stuck_kabur,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
     "$ts STUCK ${frozen}s frozen -> Kabur"
-    $turnKey = ""; continue
+    continue
   }
   if ($frozen -ge 80 -and $stuckStage -lt 4) {
     # Last resort: treat it as a panel that merely looks like a battle and run
@@ -1004,7 +1159,7 @@ while ((Get-Date) -lt $deadline) {
     Confirm $h 3
     "$ts,stuck_panel,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
     "$ts STUCK ${frozen}s frozen -> panel key cycle"
-    $turnKey = ""; continue
+    continue
   }
 
   if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }

@@ -72,6 +72,22 @@ CARA PAKAI
       jadi status bisu yang habis langsung terpakai lagi. Enter/2 hanya
       dikirim di dalam battle, tidak pernah di field, supaya kotak chat
       tidak terbuka. Battle dari cast mancing memakai jalur yang sama.
+      v2.13: berhenti macet karena kotak chat mencuri tombol. Kotak chat
+      di kanan bawah bisa memegang fokus keyboard; selama fokus itu semua
+      tombol bot masuk ke kotak (di klien asli tampak "adwsadwsadws..."
+      sementara karakter diam dan HP/DS tidak berubah, 24 giliran tanpa
+      satu skill pun terpakai). Urutan konfirmasi sekarang Z, lalu 2,
+      lalu Enter - tanpa dialog Enter hanya membuka kotak chat - dan
+      sesudah Enter kotak langsung ditutup dengan Esc; loop utama juga
+      mengirim Esc lebih dulu kalau kotak terdeteksi berisi teks. Timer
+      macet memakai HP|DS saja (lebar label yang berubah-ubah dulu
+      me-reset timer sehingga tangga 20/40/60/80 tidak pernah jalan),
+      label aksi minimal 20 px, satu frame field tidak lagi memicu
+      perintah battle, dan tangga macet tidak lagi me-reset dirinya.
+      Giliran sungguhan juga harus punya bingkai emas bar perintah
+      (130-253 px saat giliran, 0 di 20 frame field); lantai pucat map
+      Mushroom dulu terbaca "label 49-110 px" sehingga bot menekan
+      V-Breath ke field kosong 86 kali dalam 95 detik.
       v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
       hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
       battle tidak lagi disalahartikan sebagai bar mancing.
