@@ -30,7 +30,7 @@ $ErrorActionPreference = "Stop"
 # retried blind when the hook icon stays hidden, v2.9 = bars are measured as
 # the longest widget cluster (stray blue UI no longer hides them) and the
 # cursor may stop on a green, grey or yellow zone, not only green.
-$BotVersion = "2.9"
+$BotVersion = "2.11"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -43,6 +43,10 @@ public class F17 {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindowDC(IntPtr h);
+  [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr d,int x,int y,int w,int h,IntPtr s,int sx,int sy,int rop);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L,T,R,B; }
 
@@ -77,6 +81,22 @@ public class F17 {
     return b;
   }
   public static void Prepare(Bitmap b) { CB = ContentBottom(b); }
+  // PrintWindow hands back an all-black frame for this OpenGL window now and
+  // then (measured: mean brightness 0 with flags 0, 2, 4 and 8, even after
+  // DwmFlush, while the game was drawing normally). BitBlt of the window DC
+  // reads real pixels instead, but it is a screen read: if another window covers
+  // the game it returns that window. The caller therefore checks the result for
+  // game-specific marks (HP bar or map header) before trusting it.
+  public static Bitmap CapAlt(IntPtr h) {
+    RECT r; if(!GetWindowRect(h, out r)) return null;
+    int w=r.R-r.L, hh=r.B-r.T;
+    if (w<200||hh<200) return null;
+    var b=new Bitmap(w,hh);
+    using (var g=Graphics.FromImage(b)) { IntPtr dc=g.GetHdc(); IntPtr s=GetWindowDC(h);
+      BitBlt(dc,0,0,w,hh,s,0,0,unchecked((int)0x40CC0020)); ReleaseDC(h,s); g.ReleaseHdc(dc); }
+    CB = ContentBottom(b);
+    return b;
+  }
   public static void Key(IntPtr h,int vk,int sc,bool ext) {
     long lp = 1L | ((long)sc<<16);
     if (ext) lp |= (1L<<24);
@@ -89,6 +109,14 @@ public class F17 {
     PostMessage(h,0x0100,(IntPtr)vk,(IntPtr)lp);
     System.Threading.Thread.Sleep(ms);
     PostMessage(h,0x0101,(IntPtr)vk,(IntPtr)(lp|(1L<<30)|(1L<<31)));
+  }
+  // Keyup only. Key() posts down and up back to back; a window that samples
+  // input once per frame can process the down before the up lands and then see
+  // the key as still held, which swallows every later command. Re-posting the
+  // release with no new press is harmless and clears that state.
+  public static void KeyUp(IntPtr h,int vk,int sc) {
+    long lp = 1L | ((long)sc<<16) | (1L<<30) | (1L<<31);
+    PostMessage(h,0x0101,(IntPtr)vk,(IntPtr)lp);
   }
   static bool In(Bitmap b,int x,int y){ return x>=0&&y>=0&&x<b.Width&&y<b.Height; }
 
@@ -443,17 +471,49 @@ $unkStep=0
 $turn = 0
 $noSkill = $false
 $skillMiss = 0
+$prevDs = -1
 $fledThisBattle = $false
+# A soft-locked battle keeps drawing the command bar while nothing advances: the
+# partner never takes its turn, so our HP, our DS and the slot span stay frozen.
+# $turnAt starts the clock and $stuckStage records which recovery already ran.
+$turnAt = Get-Date
+$stuckStage = 0
+$confirmTries = 0
+$turnKey = ""
 $lastHeal = (Get-Date).AddSeconds(-60)
 $logged = $false
 $darkFrames = 0
 $capFails = 0
+$capAltSeen = $false
 $inBattle = $false
 $w0 = 0
 $fishCasts=0; $fishReels=0; $lastCast=(Get-Date).AddSeconds(-30)
 $castWaitUntil=[DateTime]::MinValue; $lastStep=(Get-Date); $reelWaitUntil=[DateTime]::MinValue
 
-function Cap { param($hwnd) return [F17]::Cap($hwnd) }
+function Cap { param($hwnd)
+  $b = [F17]::Cap($hwnd)
+  if ($null -eq $b) { return $null }
+  if ([F17]::Bright($b) -ge 12) { return $b }
+  # PrintWindow came back black. BitBlt still sees the game, but it reads the
+  # screen, so the frame only counts when it carries a game-specific mark: an HP
+  # bar or the map header. A terminal or browser covering the game produces
+  # neither, and pressing keys on that nonsense is worse than staying blind.
+  $b2 = [F17]::CapAlt($hwnd)
+  if ($null -ne $b2) {
+    $ok = ([F17]::Bright($b2) -ge 12) -and (
+      ([F17]::HpDs($b2)[0] -ge 0) -or ([F17]::MapHeader($b2) -ge 200))
+    if ($ok) {
+      $b.Dispose()
+      if (-not $script:capAltSeen) {
+        $script:capAltSeen = $true
+        Write-Host "$(Get-Date -Format 'HH:mm:ss') CAPTURE PrintWindow hitam - pindah ke BitBlt"
+      }
+      return $b2
+    }
+    $b2.Dispose()
+  }
+  return $b
+}
 
 # Panels hide the HP/DS bars, so "no HP reading + the maroon item grid is
 # filled" means the inventory, possibly with a dialog on top. X cancels the
@@ -526,6 +586,11 @@ while ((Get-Date) -lt $deadline) {
   $pl  = [F17]::Plate($img)
   $r = $pl[1]
   $hp = $hd[0]; $ds = $hd[1]
+  # A bar with almost no fill cannot be measured: at 2/1064 DS the fill is two
+  # pixels wide and the detector (which needs >=2 px inside a >=50 px frame)
+  # returns -1. Empty DS is therefore not an error - and leaving it as -1 made
+  # every threshold below fail, which is exactly the "DS habis, bot diam" case.
+  if ($ds -lt 0) { $ds = 0 }
   # NB: do not name this $fish - it would collide with the -Fish switch
   # (PowerShell variables are case-insensitive) and the [switch] type
   # constraint would coerce the scan result to $false.
@@ -758,9 +823,126 @@ while ((Get-Date) -lt $deadline) {
       $hd0 = [F17]::HpDs($c); $p0 = [F17]::Plate($c); $c.Dispose()
       "$ts,battle_start,$($hd0[0]),$($hd0[1]),$($p0[1]),settled" | Add-Content $LogPath
       "$ts BATTLE start hp=$($hd0[0])% ds=$($hd0[1])% plate=$($p0[1])"
+      # The action bar always measures 61 ref-px at slot 1 (measured on every
+      # battle in the overnight logs). A much wider tan run in that band is a
+      # story dialog or the item popup drawn over a battle-looking frame; if the
+      # bot sends a battle command into it the menu keys land in the wrong
+      # place, so let the panel cycle clear it first.
+      if ($p0[1] -gt 130) {
+        [F17]::Key($h, 0x5A, 0x2C, $false)
+        "$ts,panel_advance,$($hd0[0]),$($hd0[1]),$($p0[1]),wide plate -> panel cycle" | Add-Content $LogPath
+        "$ts PANEL wide plate $($p0[1]) - advancing instead of attacking"
+        $inBattle = $false
+        Start-Sleep -Milliseconds 400
+        continue
+      }
     }
     $inBattle = $true
     $fledThisBattle = $false
+    $turnAt = Get-Date; $stuckStage = 0; $turnKey = ""
+  }
+
+  # A dialog drawn over the battle hides the action-bar label, so the plate
+  # collapses to 1-3 ref-px while the hint row above it stays lit - that is the
+  # signature of a pending confirm ("attack whom?", "run away?"). The old loop
+  # began every turn with X, which cancelled that dialog, so the same attack was
+  # re-issued, cancelled, re-issued: 19652 turns in one battle with HP and DS
+  # frozen. Confirm the dialog instead of cancelling it. A real action bar also
+  # reads narrow (20, 30) before its label settles, so the test needs the full
+  # 1..3 collapse AND four seconds without any change.
+  $key = "$hp|$ds|$r"
+  if ($key -ne $turnKey) { $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0 }
+  $frozen = [int]((Get-Date) - $turnAt).TotalSeconds
+
+  if ($r -ge 1 -and $r -le 3 -and $frozen -ge 4) {
+    if ($invPct -ge 15) {
+      # The bag, not a dialog: X closes its submenu, I closes the bag itself.
+      [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 350
+      [F17]::Key($h, 0x49, 0x17, $false); Start-Sleep -Milliseconds 450
+      "$ts,panel_advance,$hp,$ds,$r,bag over battle -> close" | Add-Content $LogPath
+      "$ts PANEL bag over battle (invPct=$invPct) - closing"
+      $turnKey = ""; continue
+    }
+    [F17]::Key($h, 0x5A, 0x2C, $false)
+    Start-Sleep -Milliseconds 900
+    $confirmTries++
+    if ($confirmTries % 5 -eq 1) {
+      "$ts,confirm,$hp,$ds,$r,dialog confirm retry $confirmTries" | Add-Content $LogPath
+      "$ts CONFIRM label hidden (r=$r) - pressing Z again ($confirmTries)"
+    }
+    $turnKey = ""
+    continue
+  }
+  $confirmTries = 0
+
+  # Nothing about the frame has changed since the last command: this is the
+  # signature of a soft-locked turn (partner idle). Escalate through actions
+  # that differ from the one that got ignored. The timer is real seconds, not a
+  # turn count: a turn count fired the whole ladder in nine seconds when the
+  # game simply needed three seconds per animation, and the "fix" then swapped a
+  # perfectly healthy digimon out of the fight.
+  if ($frozen -ge 20 -and $stuckStage -lt 1) {
+    # Nothing has changed for twenty seconds, so first make sure the game is not
+    # holding a phantom key down (see KeyUp). This costs no game action at all.
+    $stuckStage = 1
+    foreach ($k in @(@(0x58,0x2D),@(0x5A,0x2C),@(0x49,0x17),@(0x27,0x4D),@(0x57,0x11),@(0x41,0x1E),@(0x53,0x1F),@(0x44,0x20),@(0x20,0x39))) {
+      [F17]::KeyUp($h, $k[0], $k[1])
+    }
+    Start-Sleep -Milliseconds 300
+    [F17]::Key($h, 0x5A, 0x2C, $false)
+    Start-Sleep -Milliseconds 900
+    "$ts,stuck_flush,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
+    "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release retry"
+    $turnKey = ""; continue
+  }
+  if ($frozen -ge 40 -and $stuckStage -lt 2) {
+    # The partner digimon is the usual culprit: it never acts, so the turn never
+    # resolves. Slot 5 (Tukar) brings the other digimon in, which clears it.
+    $stuckStage = 2
+    [F17]::Key($h, 0x58, 0x2D, $false)
+    Start-Sleep -Milliseconds 260
+    for ($i = 0; $i -lt 4; $i++) {
+      [F17]::Key($h, 0x27, 0x4D, $true)
+      Start-Sleep -Milliseconds 220
+    }
+    [F17]::Key($h, 0x5A, 0x2C, $false)
+    Start-Sleep -Milliseconds 1100
+    [F17]::Key($h, 0x5A, 0x2C, $false)
+    Start-Sleep -Milliseconds 900
+    "$ts,stuck_tukar,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
+    "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds%) -> Tukar digimon"
+    $turnKey = ""; continue
+  }
+  if ($frozen -ge 60 -and $stuckStage -lt 3) {
+    # Still frozen after the swap: leave the fight. A stuck battle earns nothing
+    # and holds the whole run, so fleeing is cheaper than waiting.
+    $stuckStage = 3
+    [F17]::Key($h, 0x58, 0x2D, $false)
+    Start-Sleep -Milliseconds 260
+    for ($i = 0; $i -lt 6; $i++) {
+      [F17]::Key($h, 0x27, 0x4D, $true)
+      Start-Sleep -Milliseconds 200
+    }
+    [F17]::Key($h, 0x5A, 0x2C, $false)
+    Start-Sleep -Milliseconds 1200
+    [F17]::Key($h, 0x5A, 0x2C, $false)
+    Start-Sleep -Milliseconds 900
+    "$ts,stuck_kabur,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
+    "$ts STUCK ${frozen}s frozen -> Kabur"
+    $turnKey = ""; continue
+  }
+  if ($frozen -ge 80 -and $stuckStage -lt 4) {
+    # Last resort: treat it as a panel that merely looks like a battle and run
+    # the full key cycle. Nothing here can confirm a dialog twice (every Z is
+    # preceded by an X), so this cannot spend an item or re-open a menu.
+    $stuckStage = 4
+    [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 400
+    [F17]::Key($h, 0x49, 0x17, $false); Start-Sleep -Milliseconds 400
+    [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 400
+    [F17]::Key($h, 0x5A, 0x2C, $false); Start-Sleep -Milliseconds 600
+    "$ts,stuck_panel,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
+    "$ts STUCK ${frozen}s frozen -> panel key cycle"
+    $turnKey = ""; continue
   }
 
   if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }
@@ -797,6 +979,13 @@ while ((Get-Date) -lt $deadline) {
   # therefore in bar-percent, not in DS points: 20% covers V-Breath, 10% covers
   # Hammer. A refused (greyed) slot is caught by the DS-delta check below.
   $want = 1
+  # A skill gets three chances before the bot stops trying it (a greyed slot is
+  # normal when the DS bar is a percentage of a small pool). The flag must NOT
+  # outlive the condition that caused it: DS refills on level-up and on a digimon
+  # swap, and without this reset the rest of the battle would use basic attacks
+  # even with a full DS bar.
+  if ($ds -ge 0 -and $prevDs -ge 0 -and $ds -gt $prevDs) { $noSkill = $false; $skillMiss = 0 }
+  $prevDs = $ds
   if ($hp -ge 0 -and $hp -lt $SaveDsBelow) {
     $want = 1
   } elseif ($noSkill) {

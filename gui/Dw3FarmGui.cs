@@ -1,4 +1,4 @@
-// GUI for dw3-farm.ps1. Compiles to one portable exe with build-gui.cmd.
+﻿// GUI for dw3-farm.ps1. Compiles to one portable exe with build-gui.cmd.
 // Art direction: a Digivice field terminal for Digimon World 3 - navy holo
 // panels, cyan circuitry, a gold action key, segmented HP/DS meters and a live
 // activity console. Everything is drawn by hand so the window reads as one
@@ -1340,7 +1340,7 @@ namespace Dw3FarmGui
 
       TxtT(g, "DW3 AUTO FARM", fTag, Color.FromArgb(150, Muted), 22, 478, 1.2f);
       float fw = TrackWidth(g, "DW3 AUTO FARM", fTag, 1.2f);
-      TxtT(g, "GUI v2.9", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
+      TxtT(g, "GUI v2.11", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
 
       if (lastEvent.Length > 0)
       {
