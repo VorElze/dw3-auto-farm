@@ -110,7 +110,24 @@ $ErrorActionPreference = "Stop"
 # that swallows every key): 45 basics in 130 s before, 9 before the 40 s rung and
 # zero after, with stuck_flush -> stuck_kabur -> stuck_panel -> stuck_cycle ->
 # stuck_reset in the log.
-$BotVersion = "2.19"
+# v2.20 = a battle whose highlighted label reads 0 px is no longer walked on.
+# Live farm-190320 stood still from 19:17:07 to 19:24:11 (7 minutes, zero log
+# rows) on a finished battle: map=955..1007 (the header bleeds through the
+# battle HUD), plate=0, gold=134, hp=90 ds=5. "Header = field" classified it as
+# the field, so the walker pressed W/A/S/D on a battle screen and the turn was
+# never resolved. The gold command frame plus a readable party HUD exist only in
+# battle (gold measured 0 on every field frame, the HUD is battle-only), so that
+# pair now counts as a turn even when the label is unreadable. Sandbox -NoPlate
+# reproduces it: 82 field impls and 0 keys before, 0 walks and VBreath x6 +
+# HammerPunch after, same numbers as a normal turn.
+# The panel path also escalates now: it used to press X/Z/X/I with no ladder of
+# its own, so farm-190320 climbed to "Z step 382" (246 panel_advance rows,
+# hp=11 ds=5 unchanged from 19:26 to 19:35) on a screen whose hint row read
+# "Panah pilih 2/Enter konfirmasi". An open fight ($inBattle or the gold frame
+# with a readable HUD) that has not changed hp|ds for 20 s is handed to the same
+# unbounded ladder, and the confirm ladder stops climbing at 20 s so the rungs
+# (Left/Enter/2/Right, Esc cycle, 180 s re-settle) take over.
+$BotVersion = "2.20"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -851,7 +868,16 @@ while ((Get-Date) -lt $deadline) {
   # one of those field frames and 130..253 px on every real turn, so it is the
   # one signal that separates the two.
   $goldOk = ($gold[0] -ge [int](40 * $sx * $sx)) -and ($gold[1] -ge [int](50 * $sx))
-  $turnReady = ($bar -ge (400 * $sx * $sx)) -and (($r -ge 20 -and $goldOk) -or ($inBattle -and $r -ge 1 -and $r -le 3))
+  # A battle screen whose highlighted label reads 0 px is still a battle: the
+  # gold command frame and the party HUD are drawn, and neither exists on the
+  # field (gold measured 0 on every field frame, the HUD is battle-only). The
+  # map header bleeds through that frame, so the v2.19 rule "header = field"
+  # walked on the spot. Live farm-190320: 19:17:07 -> 19:24:11 (7 min, zero log
+  # rows) standing on a finished battle that read map=955..1007, plate=0,
+  # gold=134, hp=90 ds=5; one manual X then Z cleared it. Sandbox -NoPlate
+  # reproduces the stall exactly (82 field impls, 0 turns, 0 keys).
+  $battleHud = $goldOk -and ($hp -ge 0)
+  $turnReady = ($bar -ge (400 * $sx * $sx)) -and (($goldOk -and ($r -ge 20 -or $battleHud)) -or ($inBattle -and $r -ge 1 -and $r -le 3))
 
   # A focused chat entry eats every key. Measured on the live client: the field
   # walker's W/A/S/D appeared as "adwsadws..." inside the box while the
@@ -875,6 +901,28 @@ while ((Get-Date) -lt $deadline) {
     continue
   }
 
+  # --- freeze clock -------------------------------------------------------
+  # Keyed on HP and DS only: the plate width jitters between frames on one
+  # unchanged screen (measured 122, 112, 101, 132 within seven seconds), and the
+  # map header flickers on the same screen, so neither can start or reset the
+  # timer. HP and DS only move when a turn really resolves. The clock has to run
+  # for the panel path too - farm-190320 logged "Z step 2 .. Z step 382" between
+  # 19:26 and 19:35 (246 panel_advance rows, hp=11 ds=5 unchanged) on one screen
+  # whose hint row read "Panah pilih 2/Enter konfirmasi": the panel cycle has no
+  # escalation of its own, so it pressed X/Z/X/I forever.
+  $key = "$hp|$ds"
+  if ($key -ne $turnKey) {
+    $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0; $dialogTries = 0
+  }
+  $frozen = [int]((Get-Date) - $turnAt).TotalSeconds
+  # A wedged turn is not a panel. The gold command frame plus a readable party
+  # HUD exist only in battle (gold measured 0 on every field frame), and
+  # $inBattle is set at every battle_start, so an open fight whose screen stopped
+  # changing gets the ladder below instead of the blind X/Z/X/I cycle. -NoGold
+  # reproduces the live farm-190320 panel state: 62 panel steps in 60 s on v2.19,
+  # "Z step 382" live, while the hint row read "Panah pilih 2/Enter konfirmasi".
+  $wedged = ($frozen -ge 20) -and ($inBattle -or $battleHud)
+
   # --- three signals only: the map header means "field", a readable action
   # plate means "our turn in battle", everything else is a panel or a
   # transition. The MENANG! result panel has its own white title glyphs, so it
@@ -888,7 +936,15 @@ while ((Get-Date) -lt $deadline) {
   # animates its BIT/EXP numbers, so invPct changes every frame; the old
   # "press Z on the 4th identical frame" rule therefore pressed only X,
   # forever, and the bot sat on the victory screen until the window changed.
-  if ($map -lt 300 -and -not $turnReady) {
+  # A battle screen whose highlighted label reads 0 px is still a battle: the
+  # gold command frame and the party HUD are drawn, and neither exists on the
+  # field (gold measured 0 on every field frame, the HUD is battle-only). The
+  # map header bleeds through that frame, so the old rule "header = field"
+  # walked on the spot. Live farm-190320: 19:17:07 -> 19:24:11 (7 min, zero log
+  # rows) standing on a finished battle that read map=955..1007, plate=0,
+  # gold=134, hp=90 ds=5. Sandbox -NoPlate reproduces it: 82 field impls, 0
+  # turns. One manual X then Z cleared the frame, which is what this path does.
+  if (-not $turnReady -and $map -lt 300 -and -not $wedged) {
     $unknown++
     # MENANG!/level-up is recognised by its white title glyphs (measured 534,
     # zero everywhere else). Z is the "lanjut" key there, so press it at once:
@@ -927,14 +983,14 @@ while ((Get-Date) -lt $deadline) {
   # is not proof of the field: while a turn is ready (plate lit) it is a fight.
   # Two clean frames in a row are required, which is what stops the bag from
   # being opened in the middle of a battle.
-  if ($map -ge 300 -and -not $turnReady) { $fieldRuns++ } else { $fieldRuns = 0 }
+  if ($map -ge 300 -and -not $turnReady -and -not $wedged) { $fieldRuns++ } else { $fieldRuns = 0 }
   # One clean field frame is not enough to call it the field (the map header
   # bleeds through the battle HUD), but it IS enough to stop treating the frame
   # as a battle. Falling through pressed X, six Rights and Z on the field, and
   # on a field frame with low HP that turned into a "flee" over nothing (fake
   # field, 10:13:55: battle_start, flee, then the walker). A real turn always
   # carries the action label, so no turn is missed by waiting one frame.
-  if ($map -ge 300 -and -not $turnReady -and $fieldRuns -lt 2) {
+  if ($map -ge 300 -and -not $turnReady -and $fieldRuns -lt 2 -and -not $wedged) {
     Start-Sleep -Milliseconds 120; continue
   }
   if ($fieldRuns -ge 2) {
@@ -1172,14 +1228,13 @@ while ((Get-Date) -lt $deadline) {
   # 122, 112, 101, 132 within seven seconds), so keying the freeze timer on it
   # reset $frozen before the 20 s rung ever fired: farm-092849 sat frozen at
   # 84/64 for 92 s with zero stall rows. HP and DS only move when a turn really
-  # resolves, which is exactly what this timer must watch.
-  $key = "$hp|$ds"
-  if ($key -ne $turnKey) {
-    $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0; $dialogTries = 0
-  }
-  $frozen = [int]((Get-Date) - $turnAt).TotalSeconds
-
-  if ($r -ge 1 -and $r -le 3 -and $frozen -ge 4) {
+  # resolves, which is exactly what this timer must watch. (The clock itself is
+  # taken once, before the panel path - see the freeze clock above.)
+  #
+  # Past 20 s the ladder below takes over: a confirm dialog that ignores three
+  # levels of Enter/2 is wedged, not pending, and the ladder presses key sets
+  # Confirm never sends (Left, Right, Esc cycle, re-settle).
+  if ($r -ge 1 -and $r -le 3 -and $frozen -ge 4 -and $frozen -lt 20) {
     if ($invPct -ge 15) {
       # The bag, not a dialog: X closes its submenu, I closes the bag itself.
       [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 350

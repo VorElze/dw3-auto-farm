@@ -145,6 +145,30 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.20: battle tanpa label tidak lagi dianggap lapangan. Run live
+      farm-190320 diam dari 19:17:07 sampai 19:24:11 - tujuh menit, nol baris
+      log - berdiri di layar battle yang sudah selesai. Frame itu terbaca
+      map=955..1007 (header map menembus HUD battle), plate=0, gold=134,
+      hp=90 ds=5; aturan lama "header map = lapangan" membuat bot menyimpulkan
+      lapangan lalu menekan W/A/S/D ke layar battle, jadi giliran tidak pernah
+      selesai. Kerangka emas bar perintah plus HUD party hanya ada di battle
+      (emas terukur 0 di setiap frame lapangan, HUD party hanya muncul saat
+      battle), jadi pasangan itu sekarang dihitung sebagai giliran walaupun
+      label aksinya tidak terbaca. Satu X lalu Z manual membebaskan layar ini,
+      dan itulah yang kini dilakukan bot sendiri.
+      Jalur panel juga tidak lagi berputar tanpa ujung: bot mengayun X/Z/X/I
+      tanpa tangga sendiri, dan di run ini naik sampai "Z step 382" (246 baris
+      panel_advance, hp=11 ds=5 tidak berubah dari 19:26 sampai 19:35) di layar
+      yang hint-nya bertulis "Panah pilih 2/Enter konfirmasi". Sekarang layar
+      pertarungan yang hp|ds-nya tidak berubah 20 detik diserahkan ke tangga
+      tak terbatas yang sama, dan tangga konfirmasi berhenti memanjat di 20
+      detik supaya rung Left/Enter/2/Right, siklus Esc, dan penyegaran
+      180 detik yang jalan.
+      Bukti sandbox -NoPlate (kerangka emas + HUD, label 0 px): sebelum
+      perbaikan 82 langkah field, 0 tombol, 0 giliran; sesudahnya 0 langkah
+      field, VBreath x6 + HammerPunch, unknown_screens=0 - identik dengan
+      giliran normal. Regresi sama: Field field_walks=71 tanpa serangan,
+      Silent refused=5, Grey3 HammerPunch x12, WidePlate dan Fish sama.
       v2.19: tangga macet tidak pernah habis lagi. Log farm-152029.log punya
       3820 baris "basic" antara 17:15 dan 18:31 dengan hp=29 ds=4 tidak pernah
       berubah, dan tangkapan layar menunjukkan kursor berhenti di "Tukar":
