@@ -115,19 +115,22 @@ $ErrorActionPreference = "Stop"
 # rows) on a finished battle: map=955..1007 (the header bleeds through the
 # battle HUD), plate=0, gold=134, hp=90 ds=5. "Header = field" classified it as
 # the field, so the walker pressed W/A/S/D on a battle screen and the turn was
-# never resolved. The gold command frame plus a readable party HUD exist only in
-# battle (gold measured 0 on every field frame, the HUD is battle-only), so that
-# pair now counts as a turn even when the label is unreadable. Sandbox -NoPlate
-# reproduces it: 82 field impls and 0 keys before, 0 walks and VBreath x6 +
-# HammerPunch after, same numbers as a normal turn.
+# never resolved. v2.20 answered that with "gold frame + readable party HUD =
+# battle", which was wrong: the party HUD is drawn on the field too, and
+# GuSlinger 1F's pale floor plus glowing rings read bar=3020 gold=90/72 there.
+# The bot then fought the empty map (farm-195425: 33 basic rows, hp=97 ds=67
+# frozen). v2.21 takes the command bar's border as one long gold run on a single
+# band row (BarGoldLine): 112..196 px on the wedged battle frames, <=12 px on
+# every field row of the same map. Sandbox -PaleField is that live field,
+# -NoPlate the battle with an unreadable label.
 # The panel path also escalates now: it used to press X/Z/X/I with no ladder of
 # its own, so farm-190320 climbed to "Z step 382" (246 panel_advance rows,
 # hp=11 ds=5 unchanged from 19:26 to 19:35) on a screen whose hint row read
-# "Panah pilih 2/Enter konfirmasi". An open fight ($inBattle or the gold frame
-# with a readable HUD) that has not changed hp|ds for 20 s is handed to the same
-# unbounded ladder, and the confirm ladder stops climbing at 20 s so the rungs
-# (Left/Enter/2/Right, Esc cycle, 180 s re-settle) take over.
-$BotVersion = "2.20"
+# "Panah pilih 2/Enter konfirmasi". An open fight (a gold-frame row, or a 1..3 px
+# label while $inBattle) that has not changed hp|ds for 20 s is handed to the
+# same unbounded ladder, and the confirm ladder stops climbing at 20 s so the
+# rungs (Left/Enter/2/Right, Esc cycle, 180 s re-settle) take over.
+$BotVersion = "2.21"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -308,6 +311,28 @@ public class F17 {
       }
     }
     return new int[]{n, mx<0 ? 0 : mx-mn+1};
+  }
+  // The gold frame as one long run on a single band row, which is what the
+  // command bar's border actually is. BarGold only counts the whole band, and
+  // GuSlinger 1F lights that band with scenery: the live field frame measured
+  // 3020 white px plus a 90 px "gold" span (glowing floor rings, 5..12 px per
+  // row) with no command bar at all, and v2.20 fought the empty map for minutes
+  // (farm-195425: 33 basic rows, hp|ds frozen at 97/67). The border row carries
+  // 112..196 gold px in one unbroken run (live-now 112, live-216-now 196,
+  // dw3-live2 172); every field row stays at 12 or below.
+  public static int[] BarGoldLine(Bitmap b) {
+    int cb=CB, cx=b.Width/2; double sx=Sx(b), sy=cb/(double)REF_CB;
+    int y0=cb-(int)(98*sy), y1=cb-(int)(86*sy), hw=(int)(160*sx);
+    int best=0, bestSpan=0;
+    for (int y=y0;y<=y1;y++) {
+      int n=0, mn=99999, mx=-1;
+      for (int x=cx-hw;x<=cx+hw;x++) {
+        if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+        if (c.R>=190&&c.G>=140&&c.B<=135&&(c.R-c.B)>=70) { n++; if(x<mn)mn=x; if(x>mx)mx=x; }
+      }
+      if (n>best) { best=n; bestSpan = mx<0?0:mx-mn+1; }
+    }
+    return new int[]{best, bestSpan};
   }
   // White typed text inside the chat entry at the bottom right. While that box
   // holds keyboard focus every posted key is typed into it instead of reaching
@@ -823,6 +848,7 @@ while ((Get-Date) -lt $deadline) {
   $hd  = [F17]::HpDs($img)
   $pl  = [F17]::Plate($img)
   $gold = [F17]::BarGold($img)
+  $gline = [F17]::BarGoldLine($img)
   $r = $pl[1]
   $hp = $hd[0]; $ds = $hd[1]
   # A bar with almost no fill cannot be measured: at 2/1064 DS the fill is two
@@ -868,16 +894,17 @@ while ((Get-Date) -lt $deadline) {
   # one of those field frames and 130..253 px on every real turn, so it is the
   # one signal that separates the two.
   $goldOk = ($gold[0] -ge [int](40 * $sx * $sx)) -and ($gold[1] -ge [int](50 * $sx))
-  # A battle screen whose highlighted label reads 0 px is still a battle: the
-  # gold command frame and the party HUD are drawn, and neither exists on the
-  # field (gold measured 0 on every field frame, the HUD is battle-only). The
-  # map header bleeds through that frame, so the v2.19 rule "header = field"
-  # walked on the spot. Live farm-190320: 19:17:07 -> 19:24:11 (7 min, zero log
-  # rows) standing on a finished battle that read map=955..1007, plate=0,
-  # gold=134, hp=90 ds=5; one manual X then Z cleared it. Sandbox -NoPlate
-  # reproduces the stall exactly (82 field impls, 0 turns, 0 keys).
-  $battleHud = $goldOk -and ($hp -ge 0)
-  $turnReady = ($bar -ge (400 * $sx * $sx)) -and (($goldOk -and ($r -ge 20 -or $battleHud)) -or ($inBattle -and $r -ge 1 -and $r -le 3))
+  # A battle screen whose highlighted label reads 0 px is still a battle, but a
+  # lit band alone is not proof: live GuSlinger 1F measured bar=3020, gold=90/72
+  # and a readable party HUD while standing on the field (the pale floor fills
+  # the band and the glowing floor rings read as gold), and the v2.20 rule
+  # fought that empty map for minutes - farm-195425, 33 basic rows, hp|ds frozen
+  # at 97/67, no turn ever resolved. The command bar's border is one long gold
+  # run on a single band row (112..196 px on the wedged battle frames live-now,
+  # live-216-now, dw3-live2), while no field row of that map exceeds 12 px.
+  # BarGoldLine reports that longest run; it is the signal the field cannot fake.
+  $barFrame = $goldOk -and ($gline[0] -ge [int](40 * $sx)) -and ($gline[1] -ge [int](100 * $sx))
+  $turnReady = ($bar -ge (400 * $sx * $sx)) -and (($goldOk -and $r -ge 20) -or $barFrame -or ($inBattle -and $r -ge 1 -and $r -le 3))
 
   # A focused chat entry eats every key. Measured on the live client: the field
   # walker's W/A/S/D appeared as "adwsadws..." inside the box while the
@@ -915,13 +942,13 @@ while ((Get-Date) -lt $deadline) {
     $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0; $dialogTries = 0
   }
   $frozen = [int]((Get-Date) - $turnAt).TotalSeconds
-  # A wedged turn is not a panel. The gold command frame plus a readable party
-  # HUD exist only in battle (gold measured 0 on every field frame), and
-  # $inBattle is set at every battle_start, so an open fight whose screen stopped
-  # changing gets the ladder below instead of the blind X/Z/X/I cycle. -NoGold
-  # reproduces the live farm-190320 panel state: 62 panel steps in 60 s on v2.19,
-  # "Z step 382" live, while the hint row read "Panah pilih 2/Enter konfirmasi".
-  $wedged = ($frozen -ge 20) -and ($inBattle -or $battleHud)
+  # A wedged turn is not a panel. The command-bar frame on a dark panel
+  # ($barFrame) exists only while the bar is up, so an open fight whose screen
+  # stopped changing gets the ladder below instead of the blind X/Z/X/I cycle.
+  # A stale $inBattle alone must not qualify, or the bot would run the ladder on
+  # the field it just walked into; a battle label collapsed to 1..3 px still
+  # does, which is the silenced-partner dialog over a live fight.
+  $wedged = ($frozen -ge 20) -and ($barFrame -or ($inBattle -and $r -ge 1 -and $r -le 3))
 
   # --- three signals only: the map header means "field", a readable action
   # plate means "our turn in battle", everything else is a panel or a
@@ -936,14 +963,13 @@ while ((Get-Date) -lt $deadline) {
   # animates its BIT/EXP numbers, so invPct changes every frame; the old
   # "press Z on the 4th identical frame" rule therefore pressed only X,
   # forever, and the bot sat on the victory screen until the window changed.
-  # A battle screen whose highlighted label reads 0 px is still a battle: the
-  # gold command frame and the party HUD are drawn, and neither exists on the
-  # field (gold measured 0 on every field frame, the HUD is battle-only). The
-  # map header bleeds through that frame, so the old rule "header = field"
-  # walked on the spot. Live farm-190320: 19:17:07 -> 19:24:11 (7 min, zero log
-  # rows) standing on a finished battle that read map=955..1007, plate=0,
-  # gold=134, hp=90 ds=5. Sandbox -NoPlate reproduces it: 82 field impls, 0
-  # turns. One manual X then Z cleared the frame, which is what this path does.
+  # A battle screen whose highlighted label reads 0 px is still a battle, which
+  # $turnReady now decides with the gold frame measured on dark rows (see
+  # $barFrame). The map header bleeds through that frame, so the old rule
+  # "header = field" walked on the spot: live farm-190320, 19:17:07 -> 19:24:11
+  # (7 min, zero log rows) standing on a finished battle that read map=955..1007,
+  # plate=0, gold=134, hp=90 ds=5. One manual X then Z cleared it, which is what
+  # this path does.
   if (-not $turnReady -and $map -lt 300 -and -not $wedged) {
     $unknown++
     # MENANG!/level-up is recognised by its white title glyphs (measured 534,

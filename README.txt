@@ -145,6 +145,23 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.21: bot berhenti menyerang peta kosong. v2.20 menganggap "kerangka
+      emas bar perintah + HUD party = battle", dan anggapan itu salah di
+      GuSlinger 1F: lantainya pucat sehingga band probe terbaca bar=3020, dan
+      cincin lantai yang menyala terbaca gold=90/72, padahal tidak ada bar
+      perintah sama sekali. Bot lalu bertarung dengan peta kosong - run
+      farm-195425 mencatat 33+ baris basic dengan hp=97 ds=67 tidak berubah.
+      Sekarang yang dihitung hanya garis emas terpanjang pada satu baris band
+      (BarGoldLine): 112 px (live-now), 196 px (live-216-now), 172 px
+      (dw3-live2) di frame battle macet, sementara tidak ada satu baris pun di
+      frame lapangan yang melewati 12 px (live5 = 12 px, field1616 = 0).
+      Bukti sandbox -PaleField (lantai pucat + cincin emas + HUD terbaca,
+      tanpa bar perintah): v2.20 menghabiskan 15 giliran palsu, 8 basic, 7
+      serangan palsu; v2.21 mencatat 0 serangan, 0 baris log, field_walks=76 -
+      bot berjalan di lapangan seperti seharusnya. Regresi tidak berubah:
+      Field field_walks=66, NoPlate 0 langkah field + skill_fired=7, normal
+      skill_fired=7, Grey3 skill_fired=11, Silent refused=4 chat_lock=1,
+      WidePlate dan Fish sama, unknown_screens=0 di semua kasus.
       v2.20: battle tanpa label tidak lagi dianggap lapangan. Run live
       farm-190320 diam dari 19:17:07 sampai 19:24:11 - tujuh menit, nol baris
       log - berdiri di layar battle yang sudah selesai. Frame itu terbaca
