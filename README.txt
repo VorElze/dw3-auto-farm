@@ -145,6 +145,28 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.24: giliran battle benar-benar tereksekusi, dan peta kosong tidak
+      lagi diserang. (1) Konfirmasi serangan ternyata Enter, bukan Z: hint bar
+      perintah berbunyi "Panah pilih 2/Enter konfirmasi". Live pada peta luar
+      angkasa level 55, Z membiarkan "Serang" terbuka dengan musuh tetap
+      5600/5600 selama satu menit (log 06:28-06:29 memposting VBreath/
+      HammerPunch/basic tiap 3 detik, HP musuh tidak bergerak), angka 2 pukul
+      06:30:10 juga tidak mengubah apa pun, dan Enter pukul 06:30:45
+      memainkan "V-mon menyerang!" dengan 569 damage, target turun ke 5931.
+      Sekarang giliran dikirim dengan Enter. (2) Label aksi diukur dari
+      piksel glyph tan-nya, bukan dari bentangnya: di GuSlinger 1F lantai
+      pucat membuat bentang terbaca 75 px sehingga v2.23 menghabiskan 25
+      menit menyerang peta kosong (farm-054236: 483 baris basic, HP 88 -> 97,
+      DS 1, MENU dibuka tiap 3 detik). TanLabel menghitung glyph tan
+      (R>=190, G>=150, B<=160) di band yang sama: lapangan 11..36 px, bar
+      perintah asli 1016..1717 px, submenu item 315 px. Ambang 300*sx^2.
+      (3) Kalau 120 detik tidak ada battle, log menulis baris no_battle
+      supaya jelas karakter diparkir di zona aman, bukan bot hang. Bukti
+      sandbox: NORMAL 11 giliran (6 VBreath + HammerPunch + 4 basic,
+      beberapa x Enter), -Field 0 giliran, -PaleField 0 giliran, -NoPlate 11
+      giliran. Live v2.24 di GuSlinger 1F (180 s): 6 battle_start, 7 VBreath,
+      2 basic, 1 heal (hp 48 -> 61), 8 MENANG, 0 stuck_cycle, 0 menu_close,
+      0 chat_lock, 0 baris basic di lapangan.
       v2.23: panel MENU tidak lagi mengunci bot. Bot dulu mengirim Esc tiap
       3-4 detik di GuSlinger 1F (log 00:23:13..00:23:43, "CHAT entry was
       focused (bright=71)") dan Esc di klien ini membuka MENU (Lanjutkan /

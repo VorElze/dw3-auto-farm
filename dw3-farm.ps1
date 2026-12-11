@@ -138,7 +138,7 @@ $ErrorActionPreference = "Stop"
 # untuk cast skill tanpa DS (baris skill_shift, basic). Sekarang bar EXP dikenali
 # dari isinya yang oranye dan DS kosong boleh 1 px: frame yang sama terbaca 91/1,
 # dan battle live 21:02 (HP 25784/27349 DS 9/1295) terbaca 92/1.
-$BotVersion = "2.23"
+$BotVersion = "2.24"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -366,6 +366,32 @@ public class F17 {
     if (tot==0 || dark*100 < tot*55) return 0;
     if (bright*100 > tot*35) return 0;
     return bright;
+  }
+  // Tan glyph pixels of the command-bar label, counted in the same band Plate
+  // scans. Plate reports the span of the bright pixels, so two stray pale floor
+  // tiles 72 px apart read as a 72 px "label" - on GuSlinger 1F that made the
+  // bot fight an empty field for 25 minutes (farm-054236: 483 basic rows, hp 88
+  // -> 97, ds 1, a MENU row every 3 s). The label's own glyphs are tan
+  // (B <= 160); the pavement is neutral grey, so it contributes almost nothing
+  // to this count. Measured: field 11..36 px, real command bar 1016..1717 px at
+  // 1616x939, item submenu 315 px.
+  public static int TanLabel(Bitmap b) {
+    int cb=CB, cx=b.Width/2;
+    double sx=Sx(b), sy=cb/(double)REF_CB;
+    int y0=cb-(int)(98*sy), y1=cb-(int)(86*sy), hw=(int)(160*sx);
+    int n=0;
+    for (int y=y0;y<=y1;y++) {
+      int rt=0, rd=0, rt2=0;
+      for (int x=cx-hw;x<=cx+hw;x++) {
+        if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+        rt++;
+        if (Math.Max(c.R,Math.Max(c.G,c.B)) < 100) rd++;
+        if (c.R>=190&&c.G>=150&&c.B<=160) rt2++;
+      }
+      if (rt==0 || rd*100 < rt*55) continue;
+      n += rt2;
+    }
+    return n;
   }
   // The ESC/MENU panel ("Lanjutkan / Pengaturan / Kembali ke layar judul /
   // Tutup game") is a centred box over a dimmed world, so the map header still
@@ -747,6 +773,13 @@ $darkFrames = 0
 $capFails = 0
 $capAltSeen = $false
 $inBattle = $false
+# Time of the last battle_start. A field with encounters answers a jittering
+# character within seconds; a safe zone never does, and the bot can stand in one
+# for a whole run (live 06:37-06:38: one battle, field_walks=198, then "AMATERASU
+# INN 1F" with the character one tile from the exit door it could not cross,
+# because W is undone by S and A by D).
+$lastBattleAt = Get-Date
+$wanderLogAt = -999
 $w0 = 0
 $fishCasts=0; $fishReels=0; $lastCast=(Get-Date).AddSeconds(-30)
 $castWaitUntil=[DateTime]::MinValue; $lastStep=(Get-Date); $reelWaitUntil=[DateTime]::MinValue
@@ -897,6 +930,7 @@ while ((Get-Date) -lt $deadline) {
   $menu = [F17]::MenuPanel($img)
   $hd  = [F17]::HpDs($img)
   $pl  = [F17]::Plate($img)
+  $tanL = [F17]::TanLabel($img)
   $gold = [F17]::BarGold($img)
   $gline = [F17]::BarGoldLine($img)
   $r = $pl[1]
@@ -954,7 +988,16 @@ while ((Get-Date) -lt $deadline) {
   # live-216-now, dw3-live2), while no field row of that map exceeds 12 px.
   # BarGoldLine reports that longest run; it is the signal the field cannot fake.
   $barFrame = $goldOk -and ($gline[0] -ge [int](40 * $sx)) -and ($gline[1] -ge [int](100 * $sx))
-  $turnReady = ($bar -ge (400 * $sx * $sx)) -and (($goldOk -and $r -ge 20) -or $barFrame -or ($inBattle -and $r -ge 1 -and $r -le 3))
+  # The plate span alone cannot carry a turn: on GuSlinger 1F the pale floor of
+  # the command-bar band plus the party HUD's gold read plate=75, gold=43/52 and
+  # bar=925 while standing on the map, so "gold frame + 20 px label" declared a
+  # battle on the field and the bot spent 25 minutes posting basic attacks into
+  # an empty map (farm-054236: 483 basic rows, hp 88 -> 97, ds 1, MENU reopened
+  # every 3 s). TanLabel counts the label's own tan glyphs instead of its span:
+  # field 11..36 px, every real command bar 1016..1717 px at 1616x939.
+  $turnReady = ($bar -ge (400 * $sx * $sx)) -and
+    ($barFrame -or ($goldOk -and $tanL -ge [int](300 * $sx * $sx)) -or
+      ($inBattle -and $r -ge 1 -and $r -le 3))
 
   # The ESC/MENU panel must be cleared before any other key. Its own close key
   # is Esc, so this costs nothing and never activates a row; the walker's arrows
@@ -1263,7 +1306,22 @@ while ((Get-Date) -lt $deadline) {
       Start-Sleep -Milliseconds 150; continue
     }
     # One short tap per iteration; $dirs is ordered W,S,A,D so each tap is
-    # immediately undone by the next one. Net drift stays inside ~1 step.
+    # immediately undone by the next one. Net drift stays inside ~1 step, which
+    # is what the farm wants: the character stays where it was parked and every
+    # step can roll an encounter.
+    #
+    # Walking free was tried and reverted: after 45 s without a battle the taps
+    # became 1.2 s holds, and over 6 minutes in "AMATERASU CITY" the bot only
+    # moved itself further from the exit door (4 langkah -> 9 langkah) with zero
+    # battles, while the same bot on a door in the inn could not cross it either.
+    # Blind walking cannot navigate back to a field, so the run says so instead
+    # of burning six more minutes: the message repeats every 2 minutes.
+    $idleSec = ((Get-Date) - $lastBattleAt).TotalSeconds
+    if ($idleSec -gt 120 -and $idleSec - $wanderLogAt -gt 120) {
+      "$ts,no_battle,$hp,$ds,-,no battle for $([int]$idleSec) s - park the character on a field with encounters" | Add-Content $LogPath
+      "$ts NO BATTLE for $([int]$idleSec) s - jitter only rolls an encounter on a field; park the character there"
+      $wanderLogAt = $idleSec
+    }
     $d = $dirs[$di % 4]; $di++
     [F17]::Hold($h, $d[0], $d[1], $StepMs)
     $walks++
@@ -1303,6 +1361,7 @@ while ((Get-Date) -lt $deadline) {
       }
     }
     $inBattle = $true
+    $lastBattleAt = Get-Date
     $fledThisBattle = $false
     $turnAt = Get-Date; $stuckStage = 0; $turnKey = ""
     # A new fight starts at the top of the ladder: strongest skill first, and the
@@ -1531,7 +1590,14 @@ while ((Get-Date) -lt $deadline) {
     [F17]::Key($h, 0x27, 0x4D, $true)
     Start-Sleep -Milliseconds 240
   }
-  [F17]::Key($h, 0x5A, 0x2C, $false)
+  # The command bar's own hint row is "Panah pilih  2/Enter konfirmasi", and the
+  # confirm key really is Enter, not Z. Verified live at 939x654 on the level-55
+  # space map: Z left "Serang" open with the enemies at 5600/5600 turn after turn
+  # (farm log 06:28-06:29 posted VBreath/HammerPunch/basic every 3 s and no enemy
+  # ever lost HP), the digit '2' at 06:30:10 changed nothing either, and Enter at
+  # 06:30:45 played "V-mon menyerang!" with a 569 damage hit while the target
+  # dropped to 5931. So the turn is entered with Enter.
+  [F17]::Key($h, 0x0D, 0x1C, $false)
   $turn++
   Start-Sleep -Milliseconds 750
 
