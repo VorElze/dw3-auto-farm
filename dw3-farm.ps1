@@ -130,7 +130,15 @@ $ErrorActionPreference = "Stop"
 # label while $inBattle) that has not changed hp|ds for 20 s is handed to the
 # same unbounded ladder, and the confirm ladder stops climbing at 20 s so the
 # rungs (Left/Enter/2/Right, Esc cycle, 180 s re-settle) take over.
-$BotVersion = "2.21"
+# v2.22 = DS akhirnya terbaca. HpDs mengambil dua frame emas pertama di kolom
+# kiri dan menyebutnya HP lalu DS. Saat DS hampir habis barnya hanya menggambar
+# 1 px, aturan lama menuntut 2 px, jadi bar EXP di bawahnya yang dilaporkan
+# sebagai DS. Live 21:00 layar menampilkan HP 5108/5418 DS 4/525 EXP ~69%, engine
+# membaca 91/69; akibatnya `$ds -ge $need` selalu benar dan giliran dihabiskan
+# untuk cast skill tanpa DS (baris skill_shift, basic). Sekarang bar EXP dikenali
+# dari isinya yang oranye dan DS kosong boleh 1 px: frame yang sama terbaca 91/1,
+# dan battle live 21:02 (HP 25784/27349 DS 9/1295) terbaca 92/1.
+$BotVersion = "2.22"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -391,7 +399,7 @@ public class F17 {
   // left edge, which separates a real bar (even at 9 %, drawn white) from the
   // panel border above it.
   public static int[] HpDs(Bitmap b) {
-    int hpPct=-1, dsPct=-1, got=0, lastY=-99;
+    int hpPct=-1, dsPct=-1, got=0, lastY=-99, len0=0;
     double sx=Sx(b);
     int xMax=(int)(300*sx), runMax=(int)(175*sx), yMax=(int)(260*sx);
     for (int y=40; y<=Math.Min(yMax,b.Height-1) && got<2; y++) {
@@ -401,22 +409,34 @@ public class F17 {
         if (IsBorder(b.GetPixel(x,y))) { if (r==0) rs=x; r++; if (r>best) { best=r; bx0=rs; bx1=x; } }
         else r=0;
       }
-      if (best>=50 && best<=runMax && (y-lastY)>=4) {
-        int fill=0;
-        for (int yy=y+1; yy<=y+3 && yy<b.Height; yy++) {
-          int run=0;
-          for (int x=bx0+1; x<=bx1; x++) {
-            if (!In(b,x,yy)) break;
-            if (IsFill(b.GetPixel(x,yy))) run++; else break;
-          }
-          if (run>fill) fill=run;
+      if (best<50 || best>runMax) continue;
+      // HP and DS sit in frames of the same width, and so does the EXP bar
+      // below them; its fill is orange, which is what separates it. Without
+      // this test a nearly empty DS bar was skipped (1 px fill, the old rule
+      // demanded 2) and the EXP bar was reported as DS: live field 21:00 read
+      // 91/69 while the screen showed HP 5108/5418, DS 4/525, EXP ~69%.
+      if (got==1 && (best<len0-3 || best>len0+3)) continue;
+      if ((y-lastY)<4) continue;
+      int fill=0; bool orange=false;
+      for (int yy=y+1; yy<=y+3 && yy<b.Height && !orange; yy++) {
+        int run=0;
+        for (int x=bx0+1; x<=bx1; x++) {
+          if (!In(b,x,yy)) break;
+          Color c=b.GetPixel(x,yy);
+          if (!IsFill(c)) break;
+          if (c.R>=200 && c.B<=80) { orange=true; break; }
+          run++;
         }
-        if (fill>=2) {
-          int pct = fill*100/best;
-          if (got==0) hpPct=pct; else dsPct=pct;
-          got++; lastY=y;
-        }
+        if (run>fill) fill=run;
       }
+      if (orange) continue;
+      // A nearly empty DS bar still draws one px (measured 1 px blue while the
+      // EXP bar below drew 58 px orange); empty HP is not a bar worth reading.
+      if (fill<2 && got==0) continue;
+      if (fill<1) continue;
+      int pct = fill*100/best;
+      if (got==0) { hpPct=pct; len0=best; } else dsPct=pct;
+      got++; lastY=y;
     }
     return new int[]{hpPct,dsPct};
   }

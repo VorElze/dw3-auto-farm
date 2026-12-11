@@ -145,6 +145,15 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.22: DS akhirnya terbaca. HpDs mengambil dua frame emas pertama di
+      kolom kiri dan menyebutnya HP lalu DS. Saat DS hampir habis barnya hanya
+      menggambar 1 px isi, aturan lama menuntut 2 px, jadi bar EXP di bawahnya
+      yang dilaporkan sebagai DS. Live 21:00 layar menampilkan HP 5108/5418,
+      DS 4/525, EXP ~69% sementara engine membaca hpds=91/69; karena
+      $ds -ge $need selalu benar, bot menghabiskan giliran mencoba cast tanpa
+      DS (baris skill_shift, lalu basic). Sekarang bar EXP dikenali dari isinya
+      yang oranye (R>=200 dan B<=80) dan DS kosong boleh 1 px: frame yang sama
+      terbaca 91/1, battle live 21:02 (HP 25784/27349, DS 9/1295) terbaca 92/1.
       v2.21: bot berhenti menyerang peta kosong. v2.20 menganggap "kerangka
       emas bar perintah + HUD party = battle", dan anggapan itu salah di
       GuSlinger 1F: lantainya pucat sehingga band probe terbaca bar=3020, dan
