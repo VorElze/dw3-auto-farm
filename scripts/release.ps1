@@ -74,7 +74,12 @@ if (-not $Existing) {
   # commit, so the Release carried v2.16 code with a v2.17 name. Fail loudly.
   if (-not (git status --porcelain)) { Fail "tidak ada perubahan untuk dirilis - naikkan versi dulu" }
   $subject = if ($Message) { "${tag}: $Message" } elseif ($notes) { "${tag}: $notes" } else { $tag }
-  git commit -m "$subject" 2>&1 | ForEach-Object { "  $_" }
+  # -m with a multi-line message breaks on Windows: git receives the newlines as
+  # separate arguments ("pathspec ... did not match") and the commit fails. Write
+  # the message to a file and use -F.
+  $msgFile = Join-Path $env:TEMP ("dw3-commit-{0}.txt" -f $tag)
+  [System.IO.File]::WriteAllText($msgFile, $subject, (New-Object System.Text.UTF8Encoding($false)))
+  git commit -F $msgFile 2>&1 | ForEach-Object { "  $_" }
   if ($LASTEXITCODE -ne 0) { Fail "git commit gagal" }
   git tag -a $tag -m "$tag" 2>&1 | Out-Null
   if ($LASTEXITCODE -ne 0) { Fail "gagal membuat tag $tag" }

@@ -145,6 +145,27 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.18: tiga permintaan battle v2.16 kembali, tanpa freeze. Freeze v2.16
+      bukan patch battle-nya - itu gerbang wide plate v2.11 yang sudah
+      dibetulkan di v2.17 - jadi v2.18 = v2.17 + patch battle.
+      (1) Cuma basic walau DS penuh: skill dinyatakan mati dari SATU bacaan DS
+      750 ms sesudah tekan, sebelum biaya tergambar, dan dua bacaan begitu
+      menjatuhkan tangga ke basic selama sisa battle. Sekarang ada bacaan
+      kedua sekitar 1 s kemudian, lantai DS 5% (bukan biaya V-Breath 17% yang
+      menolak "Shining V Force 199 DS" = 12% pada pool 1600), probe ulang slot
+      teratas setelah 3 basic dengan jeda berlipat sampai 24, dan biaya per
+      slot dipelajari dari cast pertama yang benar-benar memotong DS.
+      Bukti live: 14:52:14 BATTLE start hp=56% ds=97% lalu VBreath slot 3 ->
+      ds2=85 (12%), skill_fired=1.
+      (2) Tukar men-devolve: rung beku 40 s mengirim X, empat Right, Z,
+      konfirmasi; di klien asli itu tidak menukar partner tapi men-devolve
+      digimon aktif, dan moveset menyusut itulah sebab giliran berikutnya
+      hanya basic. Rung dibuang, 40 s beku langsung Kabur (stuck_tukar = 0,
+      terbukti 14:51:45 STUCK 40s frozen -> Kabur).
+      (3) Battle dari mancing memakai blok --- battle turn --- yang sama, jadi
+      kedua perbaikan berlaku di sana (-Fish: VBreath x6, sama seperti farm).
+      Sandbox: normal VBreath x6, HammerPunch x1, basic x3, stall 0, shift 0;
+      Fish sama; Silent refused 3; Grey3 turun ke HammerPunch tanpa macet.
       v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
       hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
       battle tidak lagi disalahartikan sebagai bar mancing.

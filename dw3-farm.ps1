@@ -76,7 +76,26 @@ $ErrorActionPreference = "Stop"
 #     this client opens the MENU, so the bot spent a minute opening the game menu
 #     over a live battle (13x "bright=28", unknown_screens=48, 0 attacks). The
 #     threshold is 60*sx^2: a focused empty entry measures 34-39, typed 304.
-$BotVersion = "2.17"
+# v2.18 = the three battle requests of v2.16 are back, this time without the
+# freeze that made v2.16 useless. The freeze was never the battle patch: it was
+# the wide-plate gate from v2.11 (fixed in v2.17 above). So v2.18 is v2.17, which
+# already attacks on a long-label turn and no longer opens the menu from the chat
+# gate, plus:
+#  1. "only basic attacks at full DS": a skill was declared dead from ONE DS read
+#     750 ms after the press, before its cost was drawn, and two of those dropped
+#     the ladder to the basic attack for the rest of the fight. Now a skill read
+#     gets a second look ~1 s later, and the DS floors are a 5 % floor instead of
+#     the exact V-Breath cost (17 %), which by itself skipped affordable skills
+#     such as "Shining V Force 199 DS" on a 1600 pool (12 %). The top rung is
+#     re-probed after 3 basics with the wait doubling to 24 when a probe proves
+#     nothing, and the per-slot cost is learned from the first real cast.
+#  2. "swapping partner devolved the digimon": the 40 s frozen rung sent X, four
+#     Rights, Z and confirm, which on the live client did not swap partners, it
+#     devolved the active one, and a devolved moveset is why every later turn was
+#     a basic attack. That rung is gone: 40 s frozen now flees.
+#  3. fishing battles: they enter the same "--- battle turn ---" block, so both
+#     fixes apply there too (sandbox -Fish uses the same ladder).
+$BotVersion = "2.18"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -577,24 +596,36 @@ $basics=0; $skillFired=0; $skillNotfound=0; $walks=0
 $heals=0; $healFails=0; $minHp=100; $unknown=0
 $unkStep=0
 $turn = 0
-# Skill ladder, strongest slot first. MinDs is the bar-percent that slot needs to
-# be affordable: V-Breath costs 45 DS of a 264-374 pool (17 %), Hammer Punch 25
-# points (7 %). A slot the pool cannot pay for is drawn greyed out, so pressing it
-# only wastes a turn.
+# Skill ladder, strongest slot first. MinDs is a floor, not a cost table: a slot
+# the pool cannot pay for is drawn greyed out and the press does nothing, which
+# the DS-drop check below already catches, so this only has to stop the bot from
+# firing a skill into a nearly dry bar. The old floors were the exact V-Breath
+# cost (45 of 264-374 = 17 %) and a fraction of Hammer Punch's, so the bot
+# skipped skills it could afford: a live partner lists "Shining V Force 199 DS"
+# against a 1600 pool, 12 % of the bar, below the 17 % floor - a full DS bar
+# still lost the ladder and the whole fight went to the basic attack.
 $skillList = @()
 foreach ($slotText in ($SkillSlots -split ',')) {
   $slotNo = 0
   if ([int]::TryParse($slotText.Trim(), [ref]$slotNo) -and $slotNo -ge 2) {
-    $skillList += @{ Slot = $slotNo; MinDs = $(if ($slotNo -ge 3) { 17 } else { 7 }) }
+    $skillList += @{ Slot = $slotNo; MinDs = 5 }
   }
 }
 if ($skillList.Count -eq 0) {
-  $skillList = @(@{ Slot = 3; MinDs = 17 }, @{ Slot = 2; MinDs = 7 })
+  $skillList = @(@{ Slot = 3; MinDs = 5 }, @{ Slot = 2; MinDs = 5 })
 }
 $skillIdx = 0      # rung of the ladder in use
 $skillMiss = 0     # dead turns spent on that rung
 $prevDs = -1       # DS read last turn: a rising bar means the pool refilled
 $basicRun = 0      # basic attacks in a row, used to re-probe the top rung
+# How many basics to wait before probing the top rung again. Silence wears off
+# within a few turns, so the first probe comes early; every probe that proves
+# nothing backs off (a devolved digimon never gets those slots back) and a single
+# fired skill resets it to 3.
+$probeWait = 3
+# DS cost per skill slot as a bar-percentage, learned from the first cast of that
+# slot that actually worked. Empty until then.
+$slotCost = @{}
 $fledThisBattle = $false
 # A soft-locked battle keeps drawing the command bar while nothing advances: the
 # partner never takes its turn, so our HP, our DS and the slot span stay frozen.
@@ -893,7 +924,7 @@ while ((Get-Date) -lt $deadline) {
   }
   if ($fieldRuns -ge 2) {
     if ($inBattle) {
-      $inBattle = $false; $skillIdx = 0; $skillMiss = 0; $prevDs = -1; $basicRun = 0
+      $inBattle = $false; $skillIdx = 0; $skillMiss = 0; $prevDs = -1; $basicRun = 0; $probeWait = 3
     }
     if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }
     $sinceHeal = ((Get-Date) - $lastHeal).TotalSeconds
@@ -1107,8 +1138,11 @@ while ((Get-Date) -lt $deadline) {
     $inBattle = $true
     $fledThisBattle = $false
     $turnAt = Get-Date; $stuckStage = 0; $turnKey = ""
-    # A new fight starts at the top of the ladder: strongest skill first.
-    $skillIdx = 0; $skillMiss = 0; $prevDs = -1; $basicRun = 0
+    # A new fight starts at the top of the ladder: strongest skill first, and the
+    # learned costs are dropped because the bar is a percentage of whichever
+    # partner is out - a 45 % cast on a small pool is 10 % on a big one.
+    $skillIdx = 0; $skillMiss = 0; $prevDs = -1; $basicRun = 0; $probeWait = 3
+    $slotCost = @{}
   }
 
   # A dialog drawn over the battle hides the action-bar label, so the plate
@@ -1182,28 +1216,14 @@ while ((Get-Date) -lt $deadline) {
     continue
   }
   if ($frozen -ge 40 -and $stuckStage -lt 2) {
-    # The partner digimon is the usual culprit: it never acts, so the turn never
-    # resolves. Slot 5 (Tukar) brings the other digimon in, which clears it.
-    $stuckStage = 2
-    [F17]::Key($h, 0x58, 0x2D, $false)
-    Start-Sleep -Milliseconds 260
-    for ($i = 0; $i -lt 4; $i++) {
-      [F17]::Key($h, 0x27, 0x4D, $true)
-      Start-Sleep -Milliseconds 220
-    }
-    [F17]::Key($h, 0x5A, 0x2C, $false)
-    Start-Sleep -Milliseconds 1100
-    Confirm $h 3
-    "$ts,stuck_tukar,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
-    "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds%) -> Tukar digimon"
-    # Do not clear $turnKey: the key is HP|DS, so a turn that really resolves
-    # clears it by itself. Clearing it here restarted the clock and $stuckStage,
-    # so the ladder looped flush -> Tukar -> flush and never reached Kabur.
-    continue
-  }
-  if ($frozen -ge 60 -and $stuckStage -lt 3) {
-    # Still frozen after the swap: leave the fight. A stuck battle earns nothing
-    # and holds the whole run, so fleeing is cheaper than waiting.
+    # 40 s frozen used to send "Tukar digimon": X, four Rights, Z, confirm. That
+    # sequence did not swap partners on the live client - it DEVOLVED the active
+    # digimon, and a devolved partner has a shorter moveset, so every later turn
+    # fell through the ladder to the basic attack. A destructive command found by
+    # counting menu slots is not worth the soft-lock it was meant to clear, so
+    # 40 s frozen goes straight to Kabur.
+    # 40 s frozen goes straight to Kabur: a stuck battle earns nothing and holds
+    # the whole run, so fleeing is cheaper than waiting.
     $stuckStage = 3
     [F17]::Key($h, 0x58, 0x2D, $false)
     Start-Sleep -Milliseconds 260
@@ -1264,8 +1284,9 @@ while ((Get-Date) -lt $deadline) {
   # The ladder starts at the strongest slot and drops one rung to the LEFT after
   # -SkillTries dead turns (see the DS-delta check below); the basic attack is
   # the last rung because it is the only action a silenced (bisu) partner can
-  # still use. $ds is a percentage of the digimon's own max DS (264-374), so
-  # slot 3 needs 17 % of the bar (45 points) and slot 2 needs 7 % (25 points).
+  # still use. $ds is a percentage of the digimon's own max DS, so the rungs only
+  # carry a floor (5 %), not the exact cost: the DS-drop check below is what tells
+  # a fired skill from a greyed one.
   # A rising DS bar means the pool refilled, so the ladder restarts at the top.
   if ($ds -ge 0 -and $prevDs -ge 0 -and $ds -gt $prevDs) {
     $skillIdx = 0; $skillMiss = 0; $basicRun = 0
@@ -1276,9 +1297,15 @@ while ((Get-Date) -lt $deadline) {
     $want = 1
   } else {
     while ($skillIdx -lt $skillList.Count) {
+      # The real cost is learned from the first successful cast of that slot, so
+      # a near-dry bar stops re-trying a skill it cannot pay for (the game greys
+      # it out and the press costs a turn). Until then the 5 % floor applies.
+      $rungSlot = $skillList[$skillIdx].Slot
+      $need = $skillList[$skillIdx].MinDs
+      if ($slotCost.ContainsKey($rungSlot)) { $need = $slotCost[$rungSlot] }
       # An unreadable DS bar (-1) must not silently drop to a basic attack.
-      if ($ds -lt 0 -or $ds -ge $skillList[$skillIdx].MinDs) {
-        $want = $skillList[$skillIdx].Slot
+      if ($ds -lt 0 -or $ds -ge $need) {
+        $want = $rungSlot
         break
       }
       $skillIdx++; $skillMiss = 0
@@ -1303,20 +1330,43 @@ while ((Get-Date) -lt $deadline) {
   $c = Cap $h
   $ds2 = -1; $hp2 = -1
   if ($null -ne $c) { $hd2 = [F17]::HpDs($c); $ds2 = $hd2[1]; $hp2 = $hd2[0]; $c.Dispose() }
+  # The DS bar is not redrawn the instant Z lands: a skill animation runs for a
+  # couple of seconds before the cost is drawn. One read at 750 ms logged "slot 3
+  # gave no DS drop" on turns where the cost had simply not appeared yet, and two
+  # of those in a row dropped the ladder to the basic attack for the rest of the
+  # fight (farm-122717: 8 basics in a row at ds=85 %, and the v2.15 log in the
+  # report shows the same pattern). A skill read gets a second look ~1 s later and
+  # the later value wins.
+  if ($want -gt 1 -and -not ($ds2 -ge 0 -and $ds2 -lt $ds)) {
+    Start-Sleep -Milliseconds 950
+    $c = Cap $h
+    if ($null -ne $c) {
+      $hd3 = [F17]::HpDs($c)
+      if ($hd3[1] -ge 0) { $ds2 = $hd3[1] }
+      if ($hd3[0] -ge 0) { $hp2 = $hd3[0] }
+      $c.Dispose()
+    }
+  }
   if ($want -eq 1) {
     $basics++
     $basicRun++
     # The bottom rung is the basic attack, which is also what a silenced partner
-    # is forced onto. Silence wears off, so after a while the top rung has to be
-    # probed again - otherwise one status effect would cost every skill for the
-    # rest of the fight.
-    if ($basicRun -ge 8 -and $skillIdx -ge $skillList.Count) {
+    # is forced onto. Silence wears off, so the top rung has to be probed again -
+    # otherwise one status effect would cost every skill for the rest of the
+    # fight. The first probe comes after 3 basics (~9 s); a probe that proves
+    # nothing doubles the wait up to 24, because a devolved digimon never gets
+    # those slots back and re-probing it every 3 turns only costs turns.
+    if ($basicRun -ge $probeWait -and $skillIdx -ge $skillList.Count) {
       $skillIdx = 0; $skillMiss = 0; $basicRun = 0
-      "$ts,skill_reprobe,$hp,$ds,$want,8 basics in a row" | Add-Content $LogPath
-      "$ts SKILL re-probing slot $($skillList[0].Slot) after 8 basics"
+      "$ts,skill_reprobe,$hp,$ds,$want,$probeWait basics in a row r=$r" | Add-Content $LogPath
+      "$ts SKILL re-probing slot $($skillList[0].Slot) after $probeWait basics"
+      $probeWait = [Math]::Min($probeWait * 2, 24)
     }
   } else { $basicRun = 0 }
-  if ($want -gt 1 -and $ds2 -ge 0 -and $ds2 -lt $ds) { $skillFired++; $skillMiss = 0 }
+  if ($want -gt 1 -and $ds2 -ge 0 -and $ds2 -lt $ds) {
+    $skillFired++; $skillMiss = 0; $probeWait = 3
+    $slotCost[$want] = [Math]::Max($ds - $ds2, 1)
+  }
   if ($want -gt 1 -and -not ($ds2 -ge 0 -and $ds2 -lt $ds)) {
     # One ambiguous read is normal: the cost may not be drawn yet 750 ms after
     # the press. After -SkillTries dead turns the slot is greyed out, has no
@@ -1327,12 +1377,12 @@ while ((Get-Date) -lt $deadline) {
     if ($skillMiss -ge $SkillTries) {
       $skillIdx++; $skillMiss = 0
       $nextSlot = if ($skillIdx -lt $skillList.Count) { $skillList[$skillIdx].Slot } else { 1 }
-      "$ts,skill_shift,$hp,$ds,$nextSlot,slot $want gave no DS drop" | Add-Content $LogPath
+      "$ts,skill_shift,$hp,$ds,$nextSlot,slot $want gave no DS drop r=$r gold=$($gold[0])" | Add-Content $LogPath
       "$ts SKILL slot $want gave no DS drop $SkillTries times - next slot $nextSlot"
     }
   }
   $kind = switch ($want) { 1 { "basic" } 2 { "HammerPunch" } 3 { "VBreath" } default { "?" } }
-  "$ts,$kind,$hp,$ds,$want,hp2=$hp2 ds2=$ds2" | Add-Content $LogPath
+  "$ts,$kind,$hp,$ds,$want,hp2=$hp2 ds2=$ds2 r=$r gold=$($gold[0])" | Add-Content $LogPath
   "$ts $kind hp=$hp% ds=$ds slot=$want -> hp2=$hp2 ds2=$ds2"
 }
 
