@@ -55,7 +55,14 @@ $ErrorActionPreference = "Stop"
 # path now requires an unreadable HP bar: the result panel covers the party HUD,
 # while battle animations and pale scenery that clear the white-glyph threshold
 # still show HP and have nothing to advance.
-$BotVersion = "2.14"
+# v2.15 = the heal actually heals. The "PAKAI KE SIAPA?" gate measured a fixed
+# 110x27 box and demanded 250 white px; it only clipped the dialog's top edge, so
+# a real dialog read 111 px on a 955x693 client and every heal was cancelled
+# after the item was picked and the partner list was shown, before the "pakai"
+# key was ever sent. The gate is gone: press Z, close the bag, read HP, and retry
+# once with Enter (the game's hint row says "2/Enter pakai") only if HP did not
+# move. CloseBag also cycles Esc now, the key the bag itself offers.
+$BotVersion = "2.15"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -667,9 +674,10 @@ function Cap { param($hwnd)
 }
 
 # Panels hide the HP/DS bars, so "no HP reading + the maroon item grid is
-# filled" means the inventory, possibly with a dialog on top. X cancels the
-# dialog but does nothing to the bag itself, and I toggles the bag, so both are
-# alternated until the HUD is readable again.
+# filled" means the inventory, possibly with a dialog on top. X and I close the
+# bag itself, and Esc is what the bag's own hint row offers ("Esc kembali" /
+# "Esc tutup") for the "PAKAI KE SIAPA?" dialog, so all three are cycled until
+# the HUD is readable again.
 function CloseBag {
   for ($i = 0; $i -lt 6; $i++) {
     $c = Cap $h
@@ -678,7 +686,8 @@ function CloseBag {
     $inv = [F17]::InvPct($c)
     $c.Dispose()
     if ($hdd[0] -ge 0 -or $inv -lt 15) { return $true }
-    if (($i % 2) -eq 0) { [F17]::Key($h, 0x58, 0x2D, $false) }
+    if (($i % 3) -eq 0) { [F17]::Key($h, 0x1B, 0x01, $false) }
+    elseif (($i % 3) -eq 1) { [F17]::Key($h, 0x58, 0x2D, $false) }
     else { [F17]::Key($h, 0x49, 0x17, $false) }
     Start-Sleep -Milliseconds 500
   }
@@ -878,30 +887,46 @@ while ((Get-Date) -lt $deadline) {
         "$ts HEAL-FAIL inventory did not open (hp=$before%)"
         $lastHeal = Get-Date; continue
       }
-      [F17]::Key($h, 0x5A, 0x2C, $false)
-      Start-Sleep -Milliseconds 700
-      $c = Cap $h
-      $dia2 = 0
-      if ($null -ne $c) { $dia2 = [F17]::DialogWhite($c); $c.Dispose() }
-      if ($dia2 -lt 250) {
-        [void](CloseBag)
-        $healFails++
-        "$ts,heal_fail,$before,$ds,-,target dialog did not open (dia=$dia2)" | Add-Content $LogPath
-        "$ts HEAL-FAIL target dialog did not open (dia=$dia2)"
-        $lastHeal = Get-Date; continue
-      }
-      [F17]::Key($h, 0x5A, 0x2C, $false)
-      Start-Sleep -Milliseconds 1100
-      [void](CloseBag)
-      # The HP bar can lag the confirm by a frame or two, so read up to three
-      # times and keep the highest value; a single early read logged a heal as
-      # "3% -> 3%" even when the potion had applied.
+      # The Z above put the cursor on the first item; this Z is the game's
+      # "pakai" over the partner list that appears with it.
+      #
+      # Do NOT gate this on the "PAKAI KE SIAPA?" dialog being detected. The old
+      # gate measured DialogWhite in a fixed 110x27 box (ref 515..625 / 355..382)
+      # and demanded 250 white pixels; that box only clips the dialog's top edge,
+      # so a real dialog measured 111 px on a 955x693 client (33 px with no dialog
+      # at all) and every heal was aborted before the "pakai" key was ever sent:
+      # the bag opened, the item was picked, the partner list showed, the bag was
+      # closed, HP never moved. Measured on the live client instead - one Z shows
+      # the list (V-mon 329/5125), the next Z applies it (V-mon 1329/5125,
+      # "T encher 5" -> 4), and the dialog stays up until the bag is closed.
+      #
+      # The effect is the only honest gate, and HP is unreadable while the bag
+      # covers the HUD, so: try Z as the "pakai" key, close the bag, read HP, and
+      # only if nothing changed reopen and retry with Enter (the game's own hint
+      # row reads "2/Enter pakai"). Two attempts, at most two items spent.
       $end = -1
-      for ($k = 0; $k -lt 3; $k++) {
-        $c = Cap $h
-        if ($null -ne $c) { $v = ([F17]::HpDs($c))[0]; if ($v -gt $end) { $end = $v }; $c.Dispose() }
+      for ($try = 0; $try -lt 2; $try++) {
+        $useVk = @(0x5A, 0x2C)
+        if ($try -eq 1) {
+          $useVk = @(0x0D, 0x1C)
+          [F17]::Key($h, 0x49, 0x17, $false)
+          Start-Sleep -Milliseconds 800
+          [F17]::Key($h, 0x5A, 0x2C, $false)
+          Start-Sleep -Milliseconds 650
+        }
+        [F17]::Key($h, $useVk[0], $useVk[1], $false)
+        Start-Sleep -Milliseconds 1100
+        [void](CloseBag)
+        # The HP bar can lag the confirm by a frame or two, so read up to three
+        # times and keep the highest value; a single early read logged a heal as
+        # "3% -> 3%" even when the potion had applied.
+        for ($k = 0; $k -lt 3; $k++) {
+          $c = Cap $h
+          if ($null -ne $c) { $v = ([F17]::HpDs($c))[0]; if ($v -gt $end) { $end = $v }; $c.Dispose() }
+          if ($end -gt $before) { break }
+          Start-Sleep -Milliseconds 500
+        }
         if ($end -gt $before) { break }
-        Start-Sleep -Milliseconds 500
       }
       if ($end -gt $before) {
         $heals++

@@ -96,6 +96,18 @@ CARA PAKAI
       sekarang hanya dipakai kalau bar HP tidak terbaca, jadi tekan-Z
       palsu di field hilang tanpa mengubah jalur battle. Battle dari
       cast mancing memakai jalur yang sama.
+      v2.15: heal benar-benar menyembuhkan. Bot dulu membuka tas,
+      memilih Power Charge, menampilkan daftar partner, lalu menutup tas
+      tanpa HP naik: gerbang "dialog target terbuka" mengukur kotak
+      tetap 110x27 px yang hanya mengenai tepi atas kotak "PAKAI KE
+      SIAPA?", jadi dialog asli terbaca 111 px di klien 955x693 dan
+      tidak pernah mencapai ambang 250 - tombol "pakai" tidak pernah
+      ditekan. Di farm-114225.log: 8 heal_fail, 0 heal berhasil, HP
+      turun sampai 5%. Gerbang itu dibuang; bot menekan Z, menutup tas,
+      membaca HP, lalu mengulang sekali dengan Enter (hint game
+      "2/Enter pakai") kalau HP belum naik. CloseBag juga memutar Esc,
+      tombol yang ditawarkan tas sendiri. Hasil live: heal 25%->44%,
+      44%->63%, 33%->52%, heals=3 heal_failed=0.
       v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
       hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
       battle tidak lagi disalahartikan sebagai bar mancing.
