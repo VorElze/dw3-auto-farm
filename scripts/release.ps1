@@ -67,12 +67,21 @@ if (-not $Existing) {
 
   Step "commit + tag"
   git add -A
+  # A release with nothing staged means the version was never bumped, and the
+  # script used to commit anyway: git refused ("nothing to commit"), the failure
+  # was swallowed by "2>&1 | Out-Null", the tag was still created on the PREVIOUS
+  # commit and pushed. v2.17 shipped that way: the tag pointed at the v2.16
+  # commit, so the Release carried v2.16 code with a v2.17 name. Fail loudly.
+  if (-not (git status --porcelain)) { Fail "tidak ada perubahan untuk dirilis - naikkan versi dulu" }
   $subject = if ($Message) { "${tag}: $Message" } elseif ($notes) { "${tag}: $notes" } else { $tag }
-  git commit -m "$subject" 2>&1 | Out-Null
-  if ($LASTEXITCODE -ne 0) { "tidak ada perubahan baru, memakai commit terakhir" }
+  git commit -m "$subject" 2>&1 | ForEach-Object { "  $_" }
+  if ($LASTEXITCODE -ne 0) { Fail "git commit gagal" }
   git tag -a $tag -m "$tag" 2>&1 | Out-Null
   if ($LASTEXITCODE -ne 0) { Fail "gagal membuat tag $tag" }
-  "tag dibuat: $tag"
+  $headNow = (git rev-parse HEAD).Trim()
+  $tagAt = (git rev-parse "$tag^{commit}").Trim()
+  if ($tagAt -ne $headNow) { Fail "tag $tag menunjuk $tagAt, bukan HEAD $headNow - rilis dibatalkan" }
+  "tag dibuat: $tag -> $headNow"
 } else {
   Step "mode -Existing: pakai tag $tag apa adanya"
   git fetch --tags --quiet 2>&1 | Out-Null
