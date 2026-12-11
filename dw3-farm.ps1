@@ -49,7 +49,13 @@ $ErrorActionPreference = "Stop"
 # Enter, and the main loop Escapes a focused box before sending anything else.
 # The freeze clock also keys on HP/DS alone: the plate width jitters on one
 # unchanged screen, and that jitter reset the timer so the 20 s rung never ran.
-$BotVersion = "2.13"
+# v2.14 = a turn needs the gold frame of the command bar, not just a bright run
+# in the label band (the pale Mushroom floor read as a 49-110 px label and the
+# bot spent V-Breath on an empty field 86 times in 95 s), and the MENANG fast
+# path now requires an unreadable HP bar: the result panel covers the party HUD,
+# while battle animations and pale scenery that clear the white-glyph threshold
+# still show HP and have nothing to advance.
+$BotVersion = "2.14"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -810,7 +816,14 @@ while ((Get-Date) -lt $deadline) {
     # zero everywhere else). Z is the "lanjut" key there, so press it at once:
     # the result pages close in under a second instead of waiting for the
     # X, Z, X, I cycle.
-    if ($win -ge 200) {
+    #
+    # The result panel covers the party HUD, so on a real one HP cannot be read
+    # (every MENANG row in farm-105820.log with win 534..543 reads hp=-1). The
+    # 96 rows where HP was still readable were battle animations and pale
+    # scenery that cleared the white-glyph threshold (win 200..2438), and each
+    # one spent a Z press on a frame that had nothing to advance. Requiring an
+    # unreadable HP bar keeps the fast path for the panel and drops the noise.
+    if ($win -ge 200 -and $hp -lt 0) {
       [F17]::Key($h, 0x5A, 0x2C, $false)
       "$ts,panel_advance,$hp,$ds,-,MENANG win=$win" | Add-Content $LogPath
       Start-Sleep -Milliseconds 450

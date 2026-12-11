@@ -88,6 +88,14 @@ CARA PAKAI
       (130-253 px saat giliran, 0 di 20 frame field); lantai pucat map
       Mushroom dulu terbaca "label 49-110 px" sehingga bot menekan
       V-Breath ke field kosong 86 kali dalam 95 detik.
+      v2.14: berhenti membuang waktu di lantai pucat. Layar MENANG!
+      dikenali dari judul putihnya, dan lantai map Mushroom ikut
+      melewati ambang itu, jadi bot menekan Z berulang di field
+      (261 panel_advance, 149 MENANG, 96 di antaranya masih punya HP
+      terbaca - padahal panel hasil asli selalu hp=-1). Jalur cepat Z
+      sekarang hanya dipakai kalau bar HP tidak terbaca, jadi tekan-Z
+      palsu di field hilang tanpa mengubah jalur battle. Battle dari
+      cast mancing memakai jalur yang sama.
       v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
       hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
       battle tidak lagi disalahartikan sebagai bar mancing.
