@@ -12,7 +12,12 @@
   [double]$FleeBelow = 30,
   # Length of one field walk tap in ms. Short taps plus alternating opposite
   # keys keep the character within ~1 step of where the bot started.
-  [int]$StepMs = 150
+  [int]$StepMs = 150,
+  # Partner skills, strongest first, as slot numbers counted from the left:
+  # "3,2" opens slot 3 (V-Breath) and falls back to slot 2 (Hammer Punch).
+  [string]$SkillSlots = "3,2",
+  # Dead turns a skill slot may cost before the ladder drops one rung to the left.
+  [int]$SkillTries = 2
 )
 $ErrorActionPreference = "Stop"
 # Bumped every time the shipped behaviour changes, so a log or a console banner
@@ -30,7 +35,13 @@ $ErrorActionPreference = "Stop"
 # retried blind when the hook icon stays hidden, v2.9 = bars are measured as
 # the longest widget cluster (stray blue UI no longer hides them) and the
 # cursor may stop on a green, grey or yellow zone, not only green.
-$BotVersion = "2.11"
+# v2.12 = the confirm key that ends a battle dialog is Enter/'2', not only Z, so
+# a silenced partner no longer freezes the fight (the game shows its hint row,
+# the plate collapses to 1-3 px, and every Z was simply ignored for minutes);
+# the partner walks a skill ladder from the strongest slot down instead of
+# latching on the basic attack, and re-probes the top slot after 8 basics so a
+# status that wears off is picked up again.
+$BotVersion = "2.12"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -469,9 +480,24 @@ $basics=0; $skillFired=0; $skillNotfound=0; $walks=0
 $heals=0; $healFails=0; $minHp=100; $unknown=0
 $unkStep=0
 $turn = 0
-$noSkill = $false
-$skillMiss = 0
-$prevDs = -1
+# Skill ladder, strongest slot first. MinDs is the bar-percent that slot needs to
+# be affordable: V-Breath costs 45 DS of a 264-374 pool (17 %), Hammer Punch 25
+# points (7 %). A slot the pool cannot pay for is drawn greyed out, so pressing it
+# only wastes a turn.
+$skillList = @()
+foreach ($slotText in ($SkillSlots -split ',')) {
+  $slotNo = 0
+  if ([int]::TryParse($slotText.Trim(), [ref]$slotNo) -and $slotNo -ge 2) {
+    $skillList += @{ Slot = $slotNo; MinDs = $(if ($slotNo -ge 3) { 17 } else { 7 }) }
+  }
+}
+if ($skillList.Count -eq 0) {
+  $skillList = @(@{ Slot = 3; MinDs = 17 }, @{ Slot = 2; MinDs = 7 })
+}
+$skillIdx = 0      # rung of the ladder in use
+$skillMiss = 0     # dead turns spent on that rung
+$prevDs = -1       # DS read last turn: a rising bar means the pool refilled
+$basicRun = 0      # basic attacks in a row, used to re-probe the top rung
 $fledThisBattle = $false
 # A soft-locked battle keeps drawing the command bar while nothing advances: the
 # partner never takes its turn, so our HP, our DS and the slot span stay frozen.
@@ -479,6 +505,7 @@ $fledThisBattle = $false
 $turnAt = Get-Date
 $stuckStage = 0
 $confirmTries = 0
+$dialogTries = 0
 $turnKey = ""
 $lastHeal = (Get-Date).AddSeconds(-60)
 $logged = $false
@@ -489,6 +516,26 @@ $inBattle = $false
 $w0 = 0
 $fishCasts=0; $fishReels=0; $lastCast=(Get-Date).AddSeconds(-30)
 $castWaitUntil=[DateTime]::MinValue; $lastStep=(Get-Date); $reelWaitUntil=[DateTime]::MinValue
+$fieldRuns = 0
+
+# Confirm key ladder for a battle dialog. The game's own hint row reads
+# "Panah pilih  2/Enter konfirmasi", so Enter and the digit 2 are confirms too -
+# and a dialog raised by a status ("tidak bisa memakai skill") ignores Z alone.
+# That was the freeze: the plate collapsed to 1-3 px, the hint row stayed lit,
+# and every posted Z was dropped, so nothing in the frame ever changed again.
+# Level 1 = Z only (the normal case), 2 = Z then Enter, 3 = Z, Enter, '2'.
+function Confirm { param($hwnd, $level = 1)
+  [F17]::Key($hwnd, 0x5A, 0x2C, $false)
+  Start-Sleep -Milliseconds 700
+  if ($level -ge 2) {
+    [F17]::Key($hwnd, 0x0D, 0x1C, $false)
+    Start-Sleep -Milliseconds 600
+  }
+  if ($level -ge 3) {
+    [F17]::Key($hwnd, 0x32, 0x03, $false)
+    Start-Sleep -Milliseconds 600
+  }
+}
 
 function Cap { param($hwnd)
   $b = [F17]::Cap($hwnd)
@@ -651,8 +698,15 @@ while ((Get-Date) -lt $deadline) {
   $unknown = 0; $unkStep = 0
 
   # --- field -------------------------------------------------------------
-  if ($map -ge 300) {
-    if ($inBattle) { $inBattle = $false; $noSkill = $false; $skillMiss = 0 }
+  # The map header bleeds into the battle HUD, so a single frame that shows one
+  # is not proof of the field: while a turn is ready (plate lit) it is a fight.
+  # Two clean frames in a row are required, which is what stops the bag from
+  # being opened in the middle of a battle.
+  if ($map -ge 300 -and -not $turnReady) { $fieldRuns++ } else { $fieldRuns = 0 }
+  if ($fieldRuns -ge 2) {
+    if ($inBattle) {
+      $inBattle = $false; $skillIdx = 0; $skillMiss = 0; $prevDs = -1; $basicRun = 0
+    }
     if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }
     $sinceHeal = ((Get-Date) - $lastHeal).TotalSeconds
     if ($hp -ge 0 -and $hp -lt $HealBelow -and $sinceHeal -gt 20) {
@@ -840,6 +894,8 @@ while ((Get-Date) -lt $deadline) {
     $inBattle = $true
     $fledThisBattle = $false
     $turnAt = Get-Date; $stuckStage = 0; $turnKey = ""
+    # A new fight starts at the top of the ladder: strongest skill first.
+    $skillIdx = 0; $skillMiss = 0; $prevDs = -1; $basicRun = 0
   }
 
   # A dialog drawn over the battle hides the action-bar label, so the plate
@@ -851,7 +907,9 @@ while ((Get-Date) -lt $deadline) {
   # reads narrow (20, 30) before its label settles, so the test needs the full
   # 1..3 collapse AND four seconds without any change.
   $key = "$hp|$ds|$r"
-  if ($key -ne $turnKey) { $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0 }
+  if ($key -ne $turnKey) {
+    $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0; $dialogTries = 0
+  }
   $frozen = [int]((Get-Date) - $turnAt).TotalSeconds
 
   if ($r -ge 1 -and $r -le 3 -and $frozen -ge 4) {
@@ -863,17 +921,22 @@ while ((Get-Date) -lt $deadline) {
       "$ts PANEL bag over battle (invPct=$invPct) - closing"
       $turnKey = ""; continue
     }
-    [F17]::Key($h, 0x5A, 0x2C, $false)
-    Start-Sleep -Milliseconds 900
-    $confirmTries++
-    if ($confirmTries % 5 -eq 1) {
-      "$ts,confirm,$hp,$ds,$r,dialog confirm retry $confirmTries" | Add-Content $LogPath
-      "$ts CONFIRM label hidden (r=$r) - pressing Z again ($confirmTries)"
-    }
-    $turnKey = ""
+    # Same reason as the stall flush: a status dialog may ignore Z. Climb the
+    # confirm ladder instead of posting the same rejected key forever.
+    $dialogTries++
+    $level = 1
+    if ($dialogTries -ge 3) { $level = 2 }
+    if ($dialogTries -ge 5) { $level = 3 }
+    Confirm $h $level
+    "$ts,confirm,$hp,$ds,$r,dialog confirm try $dialogTries level $level" | Add-Content $LogPath
+    "$ts CONFIRM label hidden (r=$r) try=$dialogTries level=$level"
+    # $turnKey is left as it is on purpose: clearing it made the block above
+    # reset $dialogTries every pass, so the ladder never climbed past level 1
+    # and the bot posted the same ignored Z once every four seconds forever.
     continue
   }
   $confirmTries = 0
+  $dialogTries = 0
 
   # Nothing about the frame has changed since the last command: this is the
   # signature of a soft-locked turn (partner idle). Escalate through actions
@@ -889,10 +952,11 @@ while ((Get-Date) -lt $deadline) {
       [F17]::KeyUp($h, $k[0], $k[1])
     }
     Start-Sleep -Milliseconds 300
-    [F17]::Key($h, 0x5A, 0x2C, $false)
-    Start-Sleep -Milliseconds 900
+    # Level 2 also posts Enter: the game's hint row says "2/Enter konfirmasi",
+    # and a status dialog ("bisu"/silenced skill) drops a bare Z on the floor.
+    Confirm $h 2
     "$ts,stuck_flush,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
-    "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release retry"
+    "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release + Enter"
     $turnKey = ""; continue
   }
   if ($frozen -ge 40 -and $stuckStage -lt 2) {
@@ -907,8 +971,7 @@ while ((Get-Date) -lt $deadline) {
     }
     [F17]::Key($h, 0x5A, 0x2C, $false)
     Start-Sleep -Milliseconds 1100
-    [F17]::Key($h, 0x5A, 0x2C, $false)
-    Start-Sleep -Milliseconds 900
+    Confirm $h 3
     "$ts,stuck_tukar,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
     "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds%) -> Tukar digimon"
     $turnKey = ""; continue
@@ -925,8 +988,7 @@ while ((Get-Date) -lt $deadline) {
     }
     [F17]::Key($h, 0x5A, 0x2C, $false)
     Start-Sleep -Milliseconds 1200
-    [F17]::Key($h, 0x5A, 0x2C, $false)
-    Start-Sleep -Milliseconds 900
+    Confirm $h 3
     "$ts,stuck_kabur,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
     "$ts STUCK ${frozen}s frozen -> Kabur"
     $turnKey = ""; continue
@@ -939,7 +1001,7 @@ while ((Get-Date) -lt $deadline) {
     [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 400
     [F17]::Key($h, 0x49, 0x17, $false); Start-Sleep -Milliseconds 400
     [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 400
-    [F17]::Key($h, 0x5A, 0x2C, $false); Start-Sleep -Milliseconds 600
+    Confirm $h 3
     "$ts,stuck_panel,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
     "$ts STUCK ${frozen}s frozen -> panel key cycle"
     $turnKey = ""; continue
@@ -970,30 +1032,32 @@ while ((Get-Date) -lt $deadline) {
     continue
   }
 
-  # Choose the action. Read HP/DS first (above), then pick from the skill list.
+  # Choose the action. Read HP/DS first (above), then walk the skill ladder.
   # HP below the save line means the fight must be survivable without spending
   # DS, so basic attack only and heal after the battle.
-  # Use a skill whenever the DS pool can pay for it. Hammer Punch costs 25 DS
-  # points and V-Breath costs 45, but $ds is a percentage of the digimon's own
-  # max DS (264-374), so 25 points is only 7-10% of the bar. Thresholds are
-  # therefore in bar-percent, not in DS points: 20% covers V-Breath, 10% covers
-  # Hammer. A refused (greyed) slot is caught by the DS-delta check below.
-  $want = 1
-  # A skill gets three chances before the bot stops trying it (a greyed slot is
-  # normal when the DS bar is a percentage of a small pool). The flag must NOT
-  # outlive the condition that caused it: DS refills on level-up and on a digimon
-  # swap, and without this reset the rest of the battle would use basic attacks
-  # even with a full DS bar.
-  if ($ds -ge 0 -and $prevDs -ge 0 -and $ds -gt $prevDs) { $noSkill = $false; $skillMiss = 0 }
+  #
+  # The ladder starts at the strongest slot and drops one rung to the LEFT after
+  # -SkillTries dead turns (see the DS-delta check below); the basic attack is
+  # the last rung because it is the only action a silenced (bisu) partner can
+  # still use. $ds is a percentage of the digimon's own max DS (264-374), so
+  # slot 3 needs 17 % of the bar (45 points) and slot 2 needs 7 % (25 points).
+  # A rising DS bar means the pool refilled, so the ladder restarts at the top.
+  if ($ds -ge 0 -and $prevDs -ge 0 -and $ds -gt $prevDs) {
+    $skillIdx = 0; $skillMiss = 0; $basicRun = 0
+  }
   $prevDs = $ds
+  $want = 1
   if ($hp -ge 0 -and $hp -lt $SaveDsBelow) {
     $want = 1
-  } elseif ($noSkill) {
-    $want = 1
-  } elseif ($ds -ge 20) {
-    $want = 3
-  } elseif ($ds -ge 10) {
-    $want = 2
+  } else {
+    while ($skillIdx -lt $skillList.Count) {
+      # An unreadable DS bar (-1) must not silently drop to a basic attack.
+      if ($ds -lt 0 -or $ds -ge $skillList[$skillIdx].MinDs) {
+        $want = $skillList[$skillIdx].Slot
+        break
+      }
+      $skillIdx++; $skillMiss = 0
+    }
   }
 
   # Slot selection by counting, not by matching label widths: X returns the
@@ -1014,14 +1078,33 @@ while ((Get-Date) -lt $deadline) {
   $c = Cap $h
   $ds2 = -1; $hp2 = -1
   if ($null -ne $c) { $hd2 = [F17]::HpDs($c); $ds2 = $hd2[1]; $hp2 = $hd2[0]; $c.Dispose() }
-  if ($want -eq 1) { $basics++ }
+  if ($want -eq 1) {
+    $basics++
+    $basicRun++
+    # The bottom rung is the basic attack, which is also what a silenced partner
+    # is forced onto. Silence wears off, so after a while the top rung has to be
+    # probed again - otherwise one status effect would cost every skill for the
+    # rest of the fight.
+    if ($basicRun -ge 8 -and $skillIdx -ge $skillList.Count) {
+      $skillIdx = 0; $skillMiss = 0; $basicRun = 0
+      "$ts,skill_reprobe,$hp,$ds,$want,8 basics in a row" | Add-Content $LogPath
+      "$ts SKILL re-probing slot $($skillList[0].Slot) after 8 basics"
+    }
+  } else { $basicRun = 0 }
   if ($want -gt 1 -and $ds2 -ge 0 -and $ds2 -lt $ds) { $skillFired++; $skillMiss = 0 }
   if ($want -gt 1 -and -not ($ds2 -ge 0 -and $ds2 -lt $ds)) {
     # One ambiguous read is normal: the cost may not be drawn yet 750 ms after
-    # the press. Only three misses in a row mean the slot really is greyed out.
+    # the press. After -SkillTries dead turns the slot is greyed out, has no
+    # target, or the partner is silenced - all three want the next rung, never
+    # the same slot again.
     $skillMiss++
     $skillNotfound++
-    if ($skillMiss -ge 3) { $noSkill = $true }
+    if ($skillMiss -ge $SkillTries) {
+      $skillIdx++; $skillMiss = 0
+      $nextSlot = if ($skillIdx -lt $skillList.Count) { $skillList[$skillIdx].Slot } else { 1 }
+      "$ts,skill_shift,$hp,$ds,$nextSlot,slot $want gave no DS drop" | Add-Content $LogPath
+      "$ts SKILL slot $want gave no DS drop $SkillTries times - next slot $nextSlot"
+    }
   }
   $kind = switch ($want) { 1 { "basic" } 2 { "HammerPunch" } 3 { "VBreath" } default { "?" } }
   "$ts,$kind,$hp,$ds,$want,hp2=$hp2 ds2=$ds2" | Add-Content $LogPath

@@ -40,6 +40,38 @@ CARA PAKAI
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
       v2.6: layar MENANG!/level-up langsung ditutup (X, Z, X, I),
       tidak lagi tertahan puluhan detik di tampilan selesai.
+      v2.10: berhenti macet berjam-jam di layar mati. Nama map di sudut
+      kanan atas ikut terbaca saat battle, bot mengira sudah di field lalu
+      menekan I di tengah pertarungan; tas terbuka, label aksi di bawahnya
+      masih terbaca "siap", dan bot menekan X/Z ke layar itu ribuan kali
+      tanpa ada yang berubah. Sekarang field hanya dipercaya kalau dua frame
+      sepakat dan tidak ada label aksi, I tidak pernah dikirim kalau grid
+      item tidak terlihat, heal yang gagal selalu menutup panelnya, satu Z
+      tambahan dikirim kalau satu giliran tidak mengubah apa pun, dan
+      pengawas macet menutup semua panel setelah 240 detik tanpa perubahan
+      (-StallSeconds). Kabur dicoba ulang tiap 6 giliran selama HP di bawah
+      30%, dan skill hanya dihitung terpakai kalau bar DS turun minimal 3%.
+      v2.11: partner memakai skill, bukan basic attack terus. Giliran mulai
+      dari skill terkuat (slot 3), dicoba dua kali; kalau dua giliran tidak
+      menurunkan bar DS, bot geser satu slot ke kiri (slot 2) dan coba dua
+      kali juga. Basic attack hanya kalau semua skill habis dicoba atau DS
+      tidak cukup membayar. Slot dengan DS kurang tidak ditekan (slot 3
+      butuh 17% bar, slot 2 butuh 7%), dan kalau bar DS naik lagi bot
+      kembali ke skill terkuat. Atur dengan -SkillSlots "3,2" dan
+      -SkillTries 2. Battle dari cast mancing memakai aturan yang sama.
+      v2.12: berhenti macet saat partner kena bisu. Kalau skill ditolak,
+      game memasang dialog dengan hint "Panah pilih  2/Enter konfirmasi",
+      jadi tombol Z saja ditelan dan bot lama menekan Z terus tanpa ada
+      yang berubah. Sekarang konfirmasi berlapis: percobaan 1-2 kirim Z,
+      percobaan 3-4 kirim Z lalu Enter, percobaan 5+ kirim Z, Enter, lalu
+      2; penghitung percobaan tidak lagi di-reset tiap empat detik.
+      Eskalasi macet 20/40/60/80 detik (lepas tombol hantu, Tukar
+      digimon, Kabur, siklus panel) memakai tangga konfirmasi yang sama
+      dan menggantikan pengawas 240 detik. Sesudah 8 basic attack
+      berturut-turut bot mencoba lagi skill terkuat (skill_reprobe),
+      jadi status bisu yang habis langsung terpakai lagi. Enter/2 hanya
+      dikirim di dalam battle, tidak pernah di field, supaya kotak chat
+      tidak terbuka. Battle dari cast mancing memakai jalur yang sama.
       v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
       hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
       battle tidak lagi disalahartikan sebagai bar mancing.
