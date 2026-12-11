@@ -126,6 +126,25 @@ CARA PAKAI
       Grey3 shift 1 lalu HammerPunch x9; GreySkill shift 3 tanpa macet;
       Silent refused 3, D2 3, shift 2, tanpa devolve; Fish memakai skill;
       Field W=12 Z=0.
+      v2.17: v2.16 ditarik - mesin kembali persis v2.15, patch skill/probe/
+      devolve v2.16 dibuang - plus dua perbaikan yang terbukti dari
+      farm-142116.log. Keduanya kode lama. (1) Gerbang "wide plate" (v2.11)
+      menyebut label lebih lebar dari 130 ref-px sebagai panel hasil lalu
+      menekan Z dan menyatakan bukan battle; di klien 955x693 label yang
+      memuat nama skill panjang terukur 163 px ("Shining V Force 199 DS"),
+      jadi bot berputar battle_start -> panel_advance 19 kali, 0 serangan,
+      hp=51% terbaca terus, dan jam beku tak pernah jalan karena tiap putaran
+      menghapus $inBattle. Panel hasil asli selalu hp=-1 (terukur sejak
+      v2.14), jadi gerbangnya sekarang menuntut HP tak terbaca juga.
+      (2) Gerbang chat (v2.13) menyala di 40*sx^2 = 21 px, sedangkan kotak
+      chat yang tidak fokus sudah 28 px, jadi tiap putaran mengirim Esc - dan
+      Esc di klien ini membuka MENU, sehingga bot membuka menu game di atas
+      battle hidup (13x bright=28, unknown_screens=48, 0 serangan). Ambang
+      jadi 60*sx^2: entri fokus kosong 34-39 px, teks diketik 304 px.
+      Run live sesudah perbaikan: "BATTLE start hp=51% ds=85% plate=163" lalu
+      VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
+      Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
+      Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
       v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
       hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
       battle tidak lagi disalahartikan sebagai bar mancing.
