@@ -145,6 +145,26 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.19: tangga macet tidak pernah habis lagi. Log farm-152029.log punya
+      3820 baris "basic" antara 17:15 dan 18:31 dengan hp=29 ds=4 tidak pernah
+      berubah, dan tangkapan layar menunjukkan kursor berhenti di "Tukar":
+      setiap X membatalkan daftar tukar yang baru dibuka Z, jadi tidak ada
+      giliran yang selesai dan 76 menit run itu hangus. Sebabnya tangga beku
+      v2.18 berhenti di rung 80 detik, lalu tiap putaran berikutnya jatuh ke
+      tangga serangan dan menekan X+Z ke layar yang sama.
+      Sekarang rung = detik beku / 20 tanpa batas, dan tiap rung di atas 80
+      detik menekan tombol yang belum dipakai: Left menarik kursor yang
+      berhenti di daftar perintah kembali ke slot 1, Enter dan 2 menjawab hint
+      "Panah pilih 2/Enter konfirmasi", Right memajukannya. Lewat rung Kabur
+      (40 s) tangga serangan dilewati total, dan setiap 180 detik frame
+      dibuang lalu disegarkan seperti start baru. Rung lama tetap: 20 s lepas
+      tombol hantu + Enter + 2, 40 s Kabur, 80 s siklus panel.
+      Bukti sandbox -GreyAll (frame yang menelan semua tombol): 45 basic
+      dalam 130 detik sebelum perbaikan, sesudahnya 9 basic yang semuanya
+      sebelum rung 40 detik dan 0 sesudahnya, urutan log stuck_flush ->
+      stuck_kabur -> stuck_panel -> stuck_cycle -> stuck_reset. Regresi sama:
+      normal skill_fired=7 (VBreath x6 + HammerPunch), Silent refused=4,
+      Grey3 HammerPunch x11, Fish sama dengan farm.
       v2.18: tiga permintaan battle v2.16 kembali, tanpa freeze. Freeze v2.16
       bukan patch battle-nya - itu gerbang wide plate v2.11 yang sudah
       dibetulkan di v2.17 - jadi v2.18 = v2.17 + patch battle.

@@ -95,7 +95,22 @@ $ErrorActionPreference = "Stop"
 #     a basic attack. That rung is gone: 40 s frozen now flees.
 #  3. fishing battles: they enter the same "--- battle turn ---" block, so both
 #     fixes apply there too (sandbox -Fish uses the same ladder).
-$BotVersion = "2.18"
+# v2.19 = the freeze ladder no longer runs out. v2.18 escalated at 20/40/80 s and
+# then stopped, so every later pass fell straight through to the attack: log
+# farm-152029 has 3820 "basic" rows between 17:15 and 18:31 with hp=29 ds=4 never
+# changing, and the user's screenshot caught the command cursor parked on
+# "Tukar" - each X cancelled the swap list the previous Z had opened, so no turn
+# ever resolved and 76 minutes of that run were thrown away. Now one rung per
+# 20 s, unbounded, and each rung past the panel cycle presses a key set the
+# previous one did not: Left walks a parked cursor back toward slot 1, Enter and
+# 2 answer the hint row ("Panah pilih 2/Enter konfirmasi"), Right moves it
+# forward. Past the Kabur rung the attack ladder is skipped outright, and every
+# 180 s the frame is thrown away and re-settled exactly like a fresh start - the
+# recovery that freed this screen on the live client. Sandbox -GreyAll (a frame
+# that swallows every key): 45 basics in 130 s before, 9 before the 40 s rung and
+# zero after, with stuck_flush -> stuck_kabur -> stuck_panel -> stuck_cycle ->
+# stuck_reset in the log.
+$BotVersion = "2.19"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -1196,61 +1211,103 @@ while ((Get-Date) -lt $deadline) {
   # turn count: a turn count fired the whole ladder in nine seconds when the
   # game simply needed three seconds per animation, and the "fix" then swapped a
   # perfectly healthy digimon out of the fight.
-  if ($frozen -ge 20 -and $stuckStage -lt 1) {
-    # Nothing has changed for twenty seconds, so first make sure the game is not
-    # holding a phantom key down (see KeyUp). This costs no game action at all.
-    $stuckStage = 1
-    foreach ($k in @(@(0x58,0x2D),@(0x5A,0x2C),@(0x49,0x17),@(0x27,0x4D),@(0x57,0x11),@(0x41,0x1E),@(0x53,0x1F),@(0x44,0x20),@(0x20,0x39))) {
-      [F17]::KeyUp($h, $k[0], $k[1])
+  # The ladder must never run out. It used to stop after the 80 s panel cycle, and
+  # every later pass then fell straight through to the attack ladder: farm-152029
+  # shows 3820 "basic" rows between 17:15 and 18:31 with hp=29 ds=4 unchanged,
+  # and the user's screenshot caught the cursor parked on "Tukar" - each X
+  # cancelled the swap list the previous Z had opened, so no turn ever resolved
+  # and 76 minutes of the run went nowhere. One rung per 20 s, unbounded, and
+  # each rung presses a key set the previous one did not: a screen that drops Z
+  # gets Enter and 2, a parked cursor gets Left, a bag or menu gets X and I.
+  # Rung numbers are the frozen seconds / 20, so 20 -> flush, 40 -> Kabur,
+  # 60 -> skip (the Kabur rung leaves $stuckStage at 3), 80 -> panel.
+  $rung = [int][Math]::Floor($frozen / 20)
+  if ($frozen -ge 20 -and $rung -gt $stuckStage) {
+    if ($rung -eq 1) {
+      $stuckStage = 1
+      # Nothing has changed for twenty seconds, so first make sure the game is
+      # not holding a phantom key down (see KeyUp). This costs no game action.
+      foreach ($k in @(@(0x58,0x2D),@(0x5A,0x2C),@(0x49,0x17),@(0x27,0x4D),@(0x57,0x11),@(0x41,0x1E),@(0x53,0x1F),@(0x44,0x20),@(0x20,0x39))) {
+        [F17]::KeyUp($h, $k[0], $k[1])
+      }
+      Start-Sleep -Milliseconds 300
+      # Level 3 posts Enter and '2' too: the game's hint row says
+      # "2/Enter konfirmasi", and a status dialog ("bisu"/silenced skill) drops a
+      # bare Z on the floor.
+      Confirm $h 3
+      "$ts,stuck_flush,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
+      "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release + Enter + 2"
+      # Do NOT clear $turnKey here. Clearing it restarted the clock, so the 20 s
+      # rung repeated forever and the later rungs never ran: farm-082929 shows
+      # 31 stuck_flush rows and zero stuck_tukar/stuck_kabur in eleven minutes.
+      continue
     }
-    Start-Sleep -Milliseconds 300
-    # Level 3 posts Enter and '2' too: the game's hint row says
-    # "2/Enter konfirmasi", and a status dialog ("bisu"/silenced skill) drops a
-    # bare Z on the floor.
-    Confirm $h 3
-    "$ts,stuck_flush,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
-    "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release + Enter + 2"
-    # Do NOT clear $turnKey here. Clearing it restarted the clock, so the 20 s
-    # rung repeated forever and the 40/60/80 rungs never ran: farm-082929 shows
-    # 31 stuck_flush rows and zero stuck_tukar/stuck_kabur in eleven minutes.
-    continue
-  }
-  if ($frozen -ge 40 -and $stuckStage -lt 2) {
-    # 40 s frozen used to send "Tukar digimon": X, four Rights, Z, confirm. That
-    # sequence did not swap partners on the live client - it DEVOLVED the active
-    # digimon, and a devolved partner has a shorter moveset, so every later turn
-    # fell through the ladder to the basic attack. A destructive command found by
-    # counting menu slots is not worth the soft-lock it was meant to clear, so
-    # 40 s frozen goes straight to Kabur.
-    # 40 s frozen goes straight to Kabur: a stuck battle earns nothing and holds
-    # the whole run, so fleeing is cheaper than waiting.
-    $stuckStage = 3
-    [F17]::Key($h, 0x58, 0x2D, $false)
-    Start-Sleep -Milliseconds 260
-    for ($i = 0; $i -lt 6; $i++) {
-      [F17]::Key($h, 0x27, 0x4D, $true)
-      Start-Sleep -Milliseconds 200
+    if ($rung -eq 2) {
+      # 40 s frozen used to send "Tukar digimon": X, four Rights, Z, confirm. That
+      # sequence did not swap partners on the live client - it DEVOLVED the active
+      # digimon, and a devolved partner has a shorter moveset, so every later turn
+      # fell through the ladder to the basic attack. A destructive command found
+      # by counting menu slots is not worth the soft-lock it was meant to clear,
+      # so 40 s frozen goes straight to Kabur: a stuck battle earns nothing and
+      # holds the whole run.
+      $stuckStage = 3
+      [F17]::Key($h, 0x58, 0x2D, $false)
+      Start-Sleep -Milliseconds 260
+      for ($i = 0; $i -lt 6; $i++) {
+        [F17]::Key($h, 0x27, 0x4D, $true)
+        Start-Sleep -Milliseconds 200
+      }
+      [F17]::Key($h, 0x5A, 0x2C, $false)
+      Start-Sleep -Milliseconds 1200
+      Confirm $h 3
+      "$ts,stuck_kabur,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
+      "$ts STUCK ${frozen}s frozen -> Kabur"
+      continue
     }
+    if ($rung -eq 4) {
+      # Treat it as a panel that merely looks like a battle and run the full key
+      # cycle. Nothing here can confirm a dialog twice (every Z is preceded by an
+      # X), so this cannot spend an item or re-open a menu.
+      $stuckStage = 4
+      [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 400
+      [F17]::Key($h, 0x49, 0x17, $false); Start-Sleep -Milliseconds 400
+      [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 400
+      Confirm $h 3
+      "$ts,stuck_panel,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
+      "$ts STUCK ${frozen}s frozen -> panel key cycle"
+      continue
+    }
+    if ($rung % 9 -eq 0) {
+      # Every few minutes, throw the frame away and re-settle it: the first-sight
+      # path sleeps 1.2 s, re-reads HP/DS/plate and starts the turn over from a
+      # clean clock. A fresh process freed this exact screen on the live client,
+      # so re-entering is a real recovery and not just a counter reset.
+      $inBattle = $false; $turnKey = ""; $stuckStage = 0
+      "$ts,stuck_reset,$hp,$ds,$r,no change for $frozen s rung $rung" | Add-Content $LogPath
+      "$ts STUCK ${frozen}s frozen -> re-entry settle"
+      continue
+    }
+    # Past the 80 s panel cycle: rotate one X + one key that the rungs above have
+    # not used yet, then Z. Left walks a cursor parked on a command back toward
+    # slot 1; Enter and 2 answer the hint row; Right moves it forward.
+    $stuckStage = $rung
+    $m = $rung % 4
+    [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 300
+    if ($m -eq 0) { [F17]::Key($h, 0x25, 0x4B, $true); Start-Sleep -Milliseconds 250 }
+    elseif ($m -eq 1) { [F17]::Key($h, 0x0D, 0x1C, $false); Start-Sleep -Milliseconds 350 }
+    elseif ($m -eq 2) { [F17]::Key($h, 0x32, 0x03, $false); Start-Sleep -Milliseconds 350 }
+    else { [F17]::Key($h, 0x27, 0x4D, $true); Start-Sleep -Milliseconds 250 }
     [F17]::Key($h, 0x5A, 0x2C, $false)
-    Start-Sleep -Milliseconds 1200
-    Confirm $h 3
-    "$ts,stuck_kabur,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
-    "$ts STUCK ${frozen}s frozen -> Kabur"
+    Start-Sleep -Milliseconds 900
+    "$ts,stuck_cycle,$hp,$ds,$r,no change for $frozen s rung $rung" | Add-Content $LogPath
+    "$ts STUCK ${frozen}s frozen -> cycle $m"
     continue
   }
-  if ($frozen -ge 80 -and $stuckStage -lt 4) {
-    # Last resort: treat it as a panel that merely looks like a battle and run
-    # the full key cycle. Nothing here can confirm a dialog twice (every Z is
-    # preceded by an X), so this cannot spend an item or re-open a menu.
-    $stuckStage = 4
-    [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 400
-    [F17]::Key($h, 0x49, 0x17, $false); Start-Sleep -Milliseconds 400
-    [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 400
-    Confirm $h 3
-    "$ts,stuck_panel,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
-    "$ts STUCK ${frozen}s frozen -> panel key cycle"
-    continue
-  }
+  # Past the Kabur rung the client is wedged: the attack ladder is exactly the
+  # sequence the freeze is swallowing, so sending it again only burns the run
+  # (45 basics in 130 s of a frozen sandbox frame). Wait for the next rung
+  # instead. A turn that really resolved clears $turnKey and drops the stage.
+  if ($stuckStage -ge 2) { Start-Sleep -Milliseconds 700; continue }
 
   if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }
 
