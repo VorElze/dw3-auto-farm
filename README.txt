@@ -108,6 +108,24 @@ CARA PAKAI
       "2/Enter pakai") kalau HP belum naik. CloseBag juga memutar Esc,
       tombol yang ditawarkan tas sendiri. Hasil live: heal 25%->44%,
       44%->63%, 33%->52%, heals=3 heal_failed=0.
+      v2.16: berhenti men-devolve digimon dan berhenti menyerah pada skill.
+      Saat bisu, rung beku 40 s menekan X, empat Right, Z - slot 5 "Tukar" -
+      dan di klien asli itu men-devolve partner aktif, jadi moveset menyusut
+      dan sisa battle hanya basic. Rung itu dibuang; 40 s beku sekarang
+      langsung Kabur. Keluhan "DS penuh tapi cuma basic" punya dua sebab:
+      bacaan DS 750 ms sesudah tekan skill sudah dianggap gagal padahal biaya
+      belum terpotong (farm-122717.log: VBreath ds2=85 dua kali, skill_shift,
+      lalu 8 basic di ds=85), dan probe ulang baru setelah 8 basic (~24 s).
+      Sekarang ada bacaan DS kedua 950 ms kemudian, probe ulang setelah 3
+      basic dengan jeda berlipat sampai 24 dan kembali ke 3 tiap satu skill
+      menyala, lantai DS 5% (bukan 17%/7% yang persis biaya V-Breath/Hammer
+      Punch - "Shining V Force 199 DS" terhadap pool 1600 hanya 12% jadi
+      ditolak), dan biaya per slot dipelajari dari cast pertama yang berhasil.
+      Battle dari mancing lewat blok yang sama. Sandbox: normal
+      VBreath x6, HammerPunch 1, basic 6, ds_left 2%, stall 0, shift 0;
+      Grey3 shift 1 lalu HammerPunch x9; GreySkill shift 3 tanpa macet;
+      Silent refused 3, D2 3, shift 2, tanpa devolve; Fish memakai skill;
+      Field W=12 Z=0.
       v2.7: bar mancing dikenali dari rangka biru + blok lavender + zona
       hijau, Space hanya ditekan saat kursor di zona hijau, dan layar
       battle tidak lagi disalahartikan sebagai bar mancing.
