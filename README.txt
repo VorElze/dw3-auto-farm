@@ -145,6 +145,19 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.23: panel MENU tidak lagi mengunci bot. Bot dulu mengirim Esc tiap
+      3-4 detik di GuSlinger 1F (log 00:23:13..00:23:43, "CHAT entry was
+      focused (bright=71)") dan Esc di klien ini membuka MENU (Lanjutkan /
+      Pengaturan / Kembali ke layar judul / Tutup game), jadi bot berputar di
+      panel itu dan tidak pernah bertarung. Probe chat v2.13 membaca kotak di
+      kanan bawah, sedangkan jendela chat dipindah ke kiri bawah, jadi probe
+      itu mengukur lantai GuSlinger. Kecerahan tidak bisa dipakai lagi: Esc
+      sekarang hanya dikirim kalau 6 detik tidak ada perubahan, dan panel MENU
+      dikenali dari baris pilihan yang disorot - satu garis coklat 254 px pada
+      7 baris berturut-turut, sedangkan run terpanjang di lapangan 39 px, di
+      battle 0 px, di tas 2 px. Sandbox -Menu: menu_close=1 lalu 13 giliran
+      normal; -Menu -Field: menu_close=1 lalu field_walks=11; -Field dan
+      -PaleField menu_close=0 dengan 0 serangan; -ChatTrap tetap pulih.
       v2.22: DS akhirnya terbaca. HpDs mengambil dua frame emas pertama di
       kolom kiri dan menyebutnya HP lalu DS. Saat DS hampir habis barnya hanya
       menggambar 1 px isi, aturan lama menuntut 2 px, jadi bar EXP di bawahnya

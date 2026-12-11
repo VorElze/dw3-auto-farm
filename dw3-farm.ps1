@@ -138,7 +138,7 @@ $ErrorActionPreference = "Stop"
 # untuk cast skill tanpa DS (baris skill_shift, basic). Sekarang bar EXP dikenali
 # dari isinya yang oranye dan DS kosong boleh 1 px: frame yang sama terbaca 91/1,
 # dan battle live 21:02 (HP 25784/27349 DS 9/1295) terbaca 92/1.
-$BotVersion = "2.22"
+$BotVersion = "2.23"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -366,6 +366,34 @@ public class F17 {
     if (tot==0 || dark*100 < tot*55) return 0;
     if (bright*100 > tot*35) return 0;
     return bright;
+  }
+  // The ESC/MENU panel ("Lanjutkan / Pengaturan / Kembali ke layar judul /
+  // Tutup game") is a centred box over a dimmed world, so the map header still
+  // reads as "field" and the walker's arrows would move its cursor - onto
+  // "Tutup game". The one thing the world cannot fake is the selected row: a
+  // wide flat brown highlight bar. Measured at 955x693 the bar is a 254 px run
+  // of (80,46,26) on 7 consecutive rows; the longest brown run on the field is
+  // 39 px, on a battle frame 0, in the bag 2. Run length is the separator.
+  public static int MenuPanel(Bitmap b) {
+    int W=b.Width, H=b.Height, cb=CB;
+    int cy=(31+cb)/2;
+    int x0=(int)(W*0.34), x1=(int)(W*0.66);
+    int y0=cy-(int)(cb*0.20), y1=cy+(int)(cb*0.20);
+    int need=(int)(W*0.20), best=0, rows=0;
+    for (int y=y0;y<=y1 && y<H;y++) {
+      if (y<0) continue;
+      int run=0, bl=0;
+      for (int x=x0;x<=x1 && x<W;x++) {
+        if (!In(b,x,y)) { run=0; continue; }
+        Color c=b.GetPixel(x,y);
+        if (c.R>=58&&c.R<=115&&c.G>=28&&c.G<=68&&c.B>=12&&c.B<=48&&(c.R-c.G)>=20) {
+          run++; if (run>bl) bl=run;
+        } else run=0;
+      }
+      if (bl>=need) rows++;
+      if (bl>best) best=bl;
+    }
+    return rows>=3 ? best : 0;
   }
   // white text just above the bar: high in battle, absent in the field
   public static int BarWhite(Bitmap b) {
@@ -709,6 +737,7 @@ $fledThisBattle = $false
 # $turnAt starts the clock and $stuckStage records which recovery already ran.
 $turnAt = Get-Date
 $stuckStage = 0
+$menuTries = 0
 $confirmTries = 0
 $dialogTries = 0
 $turnKey = ""
@@ -865,6 +894,7 @@ while ((Get-Date) -lt $deadline) {
   # a key cycle.
   $win = [F17]::WinTitle($img)
   $chat = [F17]::ChatTyped($img)
+  $menu = [F17]::MenuPanel($img)
   $hd  = [F17]::HpDs($img)
   $pl  = [F17]::Plate($img)
   $gold = [F17]::BarGold($img)
@@ -926,27 +956,24 @@ while ((Get-Date) -lt $deadline) {
   $barFrame = $goldOk -and ($gline[0] -ge [int](40 * $sx)) -and ($gline[1] -ge [int](100 * $sx))
   $turnReady = ($bar -ge (400 * $sx * $sx)) -and (($goldOk -and $r -ge 20) -or $barFrame -or ($inBattle -and $r -ge 1 -and $r -le 3))
 
-  # A focused chat entry eats every key. Measured on the live client: the field
-  # walker's W/A/S/D appeared as "adwsadws..." inside the box while the
-  # character never moved, and HP/DS never changed again. Esc closes the entry
-  # (verified: the placeholder returns and the field responds again), so do it
-  # before any other key is posted.
-  #
-  # The threshold was 40*sx^2, which is 21 px on a 955x693 client: the box's own
-  # caption and the "Ketik pesan..." placeholder measure 28 px with the box NOT
-  # focused, so every pass decided the chat was eating keys and sent Esc. Esc in
-  # this client opens the MENU, so the bot spent a whole minute opening the game
-  # menu over a live battle (farm-v217-live, 13x "CHAT entry was focused
-  # (bright=28)", unknown_screens=48, 0 attacks). A focused empty entry measures
-  # 34 px here and 39 at 1025x672; typed text measured 304. 60*sx^2 clears the
-  # caption and still catches both.
-  if ($chat -ge [int](60 * $sx * $sx)) {
+  # The ESC/MENU panel must be cleared before any other key. Its own close key
+  # is Esc, so this costs nothing and never activates a row; the walker's arrows
+  # over the same screen would move the cursor onto "Tutup game".
+  if ($menu -gt 0) {
     [F17]::Key($h, 0x1B, 0x01, $false)
-    "$ts,chat_lock,$hp,$ds,-,chat entry focused (bright=$chat) -> Esc" | Add-Content $LogPath
-    "$ts CHAT entry was focused (bright=$chat) - Esc sent"
-    Start-Sleep -Milliseconds 250
+    $menuTries++
+    # A panel that ignored Esc must not pin the bot forever. The default row is
+    # "Lanjutkan", so Z resumes the game.
+    if ($menuTries % 6 -eq 0) {
+      Start-Sleep -Milliseconds 300
+      [F17]::Key($h, 0x5A, 0x2C, $false)
+    }
+    "$ts,menu_close,$hp,$ds,-,MENU panel run=$menu try=$menuTries -> Esc" | Add-Content $LogPath
+    "$ts MENU panel (run=$menu) -> Esc"
+    Start-Sleep -Milliseconds 300
     continue
   }
+  $menuTries = 0
 
   # --- freeze clock -------------------------------------------------------
   # Keyed on HP and DS only: the plate width jitters between frames on one
@@ -969,6 +996,25 @@ while ((Get-Date) -lt $deadline) {
   # the field it just walked into; a battle label collapsed to 1..3 px still
   # does, which is the silenced-partner dialog over a live fight.
   $wedged = ($frozen -ge 20) -and ($barFrame -or ($inBattle -and $r -ge 1 -and $r -le 3))
+
+  # A focused chat entry eats every key: the walker's W/A/S/D showed up as
+  # "adwsadws..." in the box while the character stood still and HP/DS never
+  # moved again. Esc closes it - but Esc on the field opens the MENU, and the
+  # brightness probe that used to gate this is dock-dependent. The user moved
+  # the chat window from the bottom right to the bottom left, the probe kept
+  # reading the bottom right and measured the GuSlinger floor (bright=71), so
+  # every pass sent Esc, Esc opened the MENU and nothing ever left it: log
+  # 00:23:13 .. 00:23:43, one "CHAT entry was focused" row every 3-4 s.
+  # Brightness cannot gate this any more; only a real freeze can. $turnAt is
+  # reset on every field frame and on every resolved turn, so this fires only
+  # when nothing at all has happened for six seconds.
+  if ($chat -ge [int](60 * $sx * $sx) -and $frozen -ge 6) {
+    [F17]::Key($h, 0x1B, 0x01, $false)
+    "$ts,chat_lock,$hp,$ds,-,nothing moved for $frozen s and chat band reads $chat -> Esc" | Add-Content $LogPath
+    "$ts CHAT entry was focused (bright=$chat, frozen=${frozen}s) - Esc sent"
+    Start-Sleep -Milliseconds 250
+    continue
+  }
 
   # --- three signals only: the map header means "field", a readable action
   # plate means "our turn in battle", everything else is a panel or a
@@ -1030,6 +1076,10 @@ while ((Get-Date) -lt $deadline) {
   # Two clean frames in a row are required, which is what stops the bag from
   # being opened in the middle of a battle.
   if ($map -ge 300 -and -not $turnReady -and -not $wedged) { $fieldRuns++ } else { $fieldRuns = 0 }
+  # A clean field frame is progress: HP and DS only move inside a battle, so
+  # without this the freeze clock climbed for the whole walk and the chat
+  # watchdog fired on a perfectly healthy floor.
+  if ($fieldRuns -ge 1) { $turnAt = Get-Date; $stuckStage = 0 }
   # One clean field frame is not enough to call it the field (the map header
   # bleeds through the battle HUD), but it IS enough to stop treating the frame
   # as a battle. Falling through pressed X, six Rights and Z on the field, and
