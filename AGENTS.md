@@ -36,6 +36,15 @@ plakat gelap di bawahnya ikut terdeteksi (`BarPlaque >= 22`). Kalau mengubah
 detektor itu, uji dulu di lapangan **dan** di battle asli, dan pastikan baris
 `MENANG` muncul saat lawan benar-benar habis.
 
+**Plakat gelap saja masih bisa palsu: wajib ada HUD musuh.** Tebing di
+belakang pagar Shell Beach membuat band probe gelap, dan run GUI live 13:32
+(`farm-133155`) mencatat 30 `basic` di lapangan dengan `e=14`, `gold=115`,
+`plaque>=22`. Giliran sekarang menuntut juga `EnemyHud >= 2` - baris di daftar
+musuh kanan atas yang memuat run panel maroon `42,8,16` sepanjang 70+ px.
+Terukur di 1121x691: lapangan 0-1 baris, battle asli 5-69 baris. Warna panel
+tidak berubah saat HP musuh turun, jadi detektor ini tetap sah walau isi bar
+sudah kuning dan `EnemyHp` meleset.
+
 **Jam beku wajib memantau HP musuh, bukan cuma HP/DS party.** Basic attack
 tidak mengubah HP maupun DS party, jadi battle sehat terbaca "beku": v2.27
 sempat `Kabur` di detik ke-40 dan tidak pernah `MENANG`. `EnemyHp` (isi bar HP

@@ -167,7 +167,13 @@ $ErrorActionPreference = "Stop"
 # mengakhiri battle); Enter tetap dilarang karena membuka free chat. Uji hint
 # row dihapus dari $turnReady (dialog bisu sudah tertangkap inBattle + plate
 # 1..3) dan panel MENANG mereset $inBattle.
-$BotVersion = "2.27"
+# v2.28 = kerangka emas + plakat gelap masih bisa dipalsukan tebing Shell Beach.
+# Run GUI live 13:32 berdiri di lapangan dekat tebing dan mencatat 30 basic
+# dengan e=14, gold=115, plaque>=22 (tebing di belakang pagar membuat band
+# gelap). Giliran sekarang juga wajib membawa HUD musuh (EnemyHud: baris dengan
+# run panel maroon 42,8,16 sepanjang 70+ px; lapangan 0-1 baris, battle asli
+# 5-69 baris, terukur live 12 Des 2026 di 1121x691).
+$BotVersion = "2.28"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -387,6 +393,28 @@ public class F17 {
       if (Math.Max(c.R,Math.Max(c.G,c.B)) < 100) dark++;
     }
     return tot==0 ? 0 : (dark*100/tot);
+  }
+  // The enemy HUD itself: a battle always draws at least one dark-red panel
+  // (42,8,16) in the top-right list, and the panel colour does not change with
+  // HP (the fill does, so a low-HP bar can turn yellow and EnemyHp misses it).
+  // Rows with a long run of that colour are the panels; the Shell Beach field
+  // only has short dark patches there (max run 46 px live, 51 px on a client
+  // shot) because its minimap and scenery never draw a 70+ px maroon band.
+  // Measured 12 Dec 2026 at 1121x691: field 0 rows, real battle 5..17 rows.
+  // Returns the number of rows that hold such a run.
+  public static int EnemyHud(Bitmap b) {
+    int x0=b.Width-(int)(260*Sx(b)), y1=(int)(CB*0.40), need=(int)(80*Sx(b));
+    int rows=0;
+    for (int y=0;y<=y1;y++) {
+      int run=0, best=0;
+      for (int x=x0;x<b.Width;x++) {
+        if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+        if (c.R>=35&&c.R<=50&&c.G<=20&&c.B>=8&&c.B<=30) { run++; if (run>best) best=run; }
+        else run=0;
+      }
+      if (best>=need) rows++;
+    }
+    return rows;
   }
   // Green fill of the enemy HP bars in the top-right battle HUD (party battles
   // stack up to three panels). A basic attack changes neither the party's HP nor
@@ -1037,6 +1065,7 @@ while ((Get-Date) -lt $deadline) {
   $gold = [F17]::BarGold($img)
   $gline = [F17]::BarGoldLine($img)
   $eHp = [F17]::EnemyHp($img)
+  $eHud = [F17]::EnemyHud($img)
   $plaque = [F17]::BarPlaque($img)
   $r = $pl[1]
   $hp = $hd[0]; $ds = $hd[1]
@@ -1119,7 +1148,14 @@ while ((Get-Date) -lt $deadline) {
   # still), so an unconditional hint test can call the field a turn. A pending
   # confirm inside a live fight is already covered by "inBattle and plate 1..3":
   # that dialog collapses the action label and does not need the hint row.
-  $turnReady = ($bar -ge (400 * $sx * $sx)) -and
+  #
+  # The gold frame plus a dark plaque is still not enough on Shell Beach: the
+  # live v2.27 GUI run (farm-133155, 13:32:12..13:33:00) stood on the field near
+  # the cliff and logged 30 basics at e=14, gold=115, plaque>=22 - the cliff
+  # behind the fence made the band dark. A battle always carries the enemy HUD,
+  # so that is required too (EnemyHud: rows with a 70+ px maroon panel run;
+  # field 0 rows, real battle 5..17 rows measured live).
+  $turnReady = ($bar -ge (400 * $sx * $sx)) -and ($eHud -ge 2) -and
     ($barFrame -or ($goldOk -and $tanL -ge [int](300 * $sx * $sx)) -or
       ($inBattle -and $r -ge 1 -and $r -le 3))
 

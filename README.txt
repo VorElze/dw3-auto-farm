@@ -145,6 +145,17 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.28: tebing Shell Beach tidak lagi dipalsukan jadi battle. v2.27
+      menuntut kerangka emas + plakat gelap, dan itu masih lolos: run GUI live
+      farm-133155 pukul 13:32 berdiri dekat tebing dan mencatat 30 basic dengan
+      e=14, gold=115, plaque>=22 - tebing di belakang pagar membuat band probe
+      gelap. Giliran sekarang juga wajib membawa HUD musuh (EnemyHud: baris
+      dengan run panel maroon 42,8,16 sepanjang 70+ px di daftar kanan atas;
+      terukur di 1121x691: lapangan 0-1 baris, battle asli 5-69 baris). Warna
+      panel tidak berubah saat HP turun, jadi detektor ini tetap benar walau
+      isi bar sudah kuning. Uji live sesudah gerbang: battle_start + basic
+      e=1039 -> 523, MENANG 8x, 0 stuck, 0 basic di lapangan (dw3-live227g,
+      verdict LULUS). Konfirmasi giliran tetap Z, Enter dilarang.
       v2.27: Lapangan bergaris emas tidak lagi diserang, dan battle tidak lagi
       ditinggal di detik ke-40. Pagar emas Shell Beach masuk ke band command
       bar dan terbaca satu run 71..204 px, jadi bot mengira sedang battle lalu
