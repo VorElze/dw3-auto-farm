@@ -138,7 +138,14 @@ $ErrorActionPreference = "Stop"
 # untuk cast skill tanpa DS (baris skill_shift, basic). Sekarang bar EXP dikenali
 # dari isinya yang oranye dan DS kosong boleh 1 px: frame yang sama terbaca 91/1,
 # dan battle live 21:02 (HP 25784/27349 DS 9/1295) terbaca 92/1.
-$BotVersion = "2.24"
+# v2.25 = HP akhirnya terbaca. Isi bar HP berwarna kuning (255,216,74) dan ikut
+# lolos uji "oranye" v2.22 (R>=200 dan B<=80), jadi frame HP dibuang dan frame DS
+# yang dipakai sebagai HP: live 08:08 pada klien 919x740 terbaca hp=66 ds=-1
+# padahal layar menampilkan HP 1401/5816 (24%) dan DS 364/829. Bot karena itu
+# menyerang di HP 24% dan tidak pernah meminum Power Charge. Sekarang uji oranye
+# menuntut G<=190 juga (EXP 255,156,28; HP 255,216,74): frame yang sama terbaca
+# 23/66, dan heal langsung jalan (live 08:11: 23 -> 41 -> 59).
+$BotVersion = "2.25"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -393,6 +400,31 @@ public class F17 {
     }
     return n;
   }
+  // The hint row "Panah pilih  2/Enter konfirmasi" is drawn at the very bottom
+  // only while the game waits for our input, below the action label and the
+  // item icons. It exists because TanLabel trusts the label to be tan, and a
+  // boss battle does not cooperate: live 07:42 the label ("Panah SIP 40 DS")
+  // was drawn WHITE on its plaque at y 612..628 of a 903x701 frame, so TanLabel
+  // read 6 px, $turnReady said "field", and the bot jittered W/A/S/D for 34
+  // minutes (NO BATTLE for 2068 s) with MetalEteemon's turn sitting open.
+  // Measured over 26 frames at ref rows 6..36 above the content bottom, tan
+  // glyph pixels: battle awaiting input 238 (903x701), 491/948/2319 (1616x939
+  // command bar), attack animation 0, field 0 (live1/2/5, now1/2, c-esc1/2,
+  // seq020/033). The ESC/MENU panel also scores 292, but its own detector runs
+  // before this one, so the false positive never reaches the attack path.
+  public static int HintRow(Bitmap b) {
+    int cb=CB, cx=b.Width/2;
+    double sx=Sx(b), sy=cb/(double)REF_CB;
+    int y0=cb-(int)(36*sy), y1=cb-(int)(6*sy), hw=(int)(b.Width*0.17);
+    int n=0;
+    for (int y=y0;y<=y1;y++) {
+      for (int x=cx-hw;x<=cx+hw;x++) {
+        if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+        if (c.R>=190&&c.G>=150&&c.B<=160) n++;
+      }
+    }
+    return n;
+  }
   // The ESC/MENU panel ("Lanjutkan / Pengaturan / Kembali ke layar judul /
   // Tutup game") is a centred box over a dimmed world, so the map header still
   // reads as "field" and the walker's arrows would move its cursor - onto
@@ -478,7 +510,12 @@ public class F17 {
           if (!In(b,x,yy)) break;
           Color c=b.GetPixel(x,yy);
           if (!IsFill(c)) break;
-          if (c.R>=200 && c.B<=80) { orange=true; break; }
+          // EXP fill is orange (255,156,28); the HP fill is yellow
+          // (255,216,74) and both pass R>=200 && B<=80, so the old test threw
+          // the HP bar away and scored the DS bar as HP: live 08:08 on a
+          // 919x740 client read hp=66 ds=-1 while the screen showed HP
+          // 1401/5816 (24%) and DS 364/829. G separates them by 60 px.
+          if (c.R>=200 && c.G<=190 && c.B<=80) { orange=true; break; }
           run++;
         }
         if (run>fill) fill=run;
@@ -772,6 +809,13 @@ $logged = $false
 $darkFrames = 0
 $capFails = 0
 $capAltSeen = $false
+# Last content-bottom that carried a readable party HUD, and the number of
+# consecutive frames whose chat band looked typed-in. Both exist to reject one
+# bad frame instead of acting on it (see the transition guard and the chat
+# guard in the loop).
+$cbGood = 0
+$chatRuns = 0
+$hpLowRuns = 0
 $inBattle = $false
 # Time of the last battle_start. A field with encounters answers a jittering
 # character within seconds; a safe zone never does, and the bot can stand in one
@@ -931,6 +975,7 @@ while ((Get-Date) -lt $deadline) {
   $hd  = [F17]::HpDs($img)
   $pl  = [F17]::Plate($img)
   $tanL = [F17]::TanLabel($img)
+  $hint = [F17]::HintRow($img)
   $gold = [F17]::BarGold($img)
   $gline = [F17]::BarGoldLine($img)
   $r = $pl[1]
@@ -940,6 +985,20 @@ while ((Get-Date) -lt $deadline) {
   # returns -1. Empty DS is therefore not an error - and leaving it as -1 made
   # every threshold below fail, which is exactly the "DS habis, bot diam" case.
   if ($ds -lt 0) { $ds = 0 }
+  # A battle fade, a wipe or a panel sliding in darkens the bottom strip, so
+  # ContentBottom measures short: live 07:55:18 on a 919x740 client it read 563
+  # instead of 731, 23% low. Every band below is scaled from that number, so the
+  # same frame reported hp=-1, map=0, chat=114 and win=190 - a panel that does
+  # not exist - and the bot answered with Z over the field and the chat entry
+  # (farm-065831 07:49..07:53: "panel_advance Z step 22", then chat_lock,
+  # menu_close, and a 160 s gap with no battle). A frame whose HUD cannot be
+  # read right after the HUD was readable is a transition, not a panel: keep the
+  # last good cb and press nothing.
+  if ($hp -ge 0) { $cbGood = [F17]::CB }
+  elseif ($cbGood -gt 0 -and [F17]::CB -lt [int]($cbGood * 0.92)) {
+    $img.Dispose()
+    Start-Sleep -Milliseconds 200; continue
+  }
   # NB: do not name this $fish - it would collide with the -Fish switch
   # (PowerShell variables are case-insensitive) and the [switch] type
   # constraint would coerce the scan result to $false.
@@ -997,7 +1056,8 @@ while ((Get-Date) -lt $deadline) {
   # field 11..36 px, every real command bar 1016..1717 px at 1616x939.
   $turnReady = ($bar -ge (400 * $sx * $sx)) -and
     ($barFrame -or ($goldOk -and $tanL -ge [int](300 * $sx * $sx)) -or
-      ($inBattle -and $r -ge 1 -and $r -le 3))
+      ($inBattle -and $r -ge 1 -and $r -le 3) -or
+      ($hint -ge [int](200 * $sx * $sx)))
 
   # The ESC/MENU panel must be cleared before any other key. Its own close key
   # is Esc, so this costs nothing and never activates a row; the walker's arrows
@@ -1032,6 +1092,12 @@ while ((Get-Date) -lt $deadline) {
     $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0; $dialogTries = 0
   }
   $frozen = [int]((Get-Date) - $turnAt).TotalSeconds
+  # HP is only readable while the party HUD is drawn; a hit flash or the result
+  # panel hides it for a frame and the bar reads a few stray pixels. Live
+  # 08:03:48 that produced hp=12 on a party sitting at 82% and the bot pressed
+  # Kabur, then attacked again at hp=6 - two turns spent on a bar that was never
+  # low. Two reads in a row are required before leaving a fight.
+  if ($hp -ge 0 -and $hp -lt $FleeBelow) { $hpLowRuns++ } else { $hpLowRuns = 0 }
   # A wedged turn is not a panel. The command-bar frame on a dark panel
   # ($barFrame) exists only while the bar is up, so an open fight whose screen
   # stopped changing gets the ladder below instead of the blind X/Z/X/I cycle.
@@ -1051,12 +1117,31 @@ while ((Get-Date) -lt $deadline) {
   # Brightness cannot gate this any more; only a real freeze can. $turnAt is
   # reset on every field frame and on every resolved turn, so this fires only
   # when nothing at all has happened for six seconds.
-  if ($chat -ge [int](60 * $sx * $sx) -and $frozen -ge 6) {
+  # A single bright frame is not a focused entry: a battle banner or a chat
+  # message scrolling through the band reads 114..127 for one frame (measured
+  # live 07:49:01 and 07:54:01), and Esc on the field opens the MENU, which
+  # then costs another key to close. Two frames in a row or nothing.
+  if ($chat -ge [int](60 * $sx * $sx)) { $chatRuns++ } else { $chatRuns = 0 }
+  # The victory panel is full of white text in that same band and read 241 for
+  # two frames at 08:18:48, so it cost an Esc that opened the MENU. Nothing on a
+  # result page or the MENU is a focused chat box.
+  if ($win -ge 200 -or $menu -gt 0) { $chatRuns = 0 }
+  if ($chatRuns -ge 2 -and $frozen -ge 6) {
     [F17]::Key($h, 0x1B, 0x01, $false)
     "$ts,chat_lock,$hp,$ds,-,nothing moved for $frozen s and chat band reads $chat -> Esc" | Add-Content $LogPath
     "$ts CHAT entry was focused (bright=$chat, frozen=${frozen}s) - Esc sent"
     Start-Sleep -Milliseconds 250
     continue
+  }
+
+  # A frame with no readable HUD inside a fight is an animation (hit flash,
+  # attack name, panel wipe), not a panel: the X/Z/X/I cycle below opened the bag
+  # and the item menu mid-fight (live 08:03:45: "panel_advance Z step 2" one
+  # frame after a basic attack). The result panel is the only panel that belongs
+  # here and it carries WinTitle >= 200, which this keeps. Past 20 s the stall
+  # ladder owns the frame, so the guard steps aside instead of hiding a wedge.
+  if ($inBattle -and $hp -lt 0 -and $win -lt 200 -and $frozen -lt 20) {
+    Start-Sleep -Milliseconds 200; continue
   }
 
   # --- three signals only: the map header means "field", a readable action
@@ -1525,7 +1610,7 @@ while ((Get-Date) -lt $deadline) {
   # and swaps in the next digimon, so fleeing is always the cheaper outcome.
   # From slot 1 exactly six Right presses reach Kabur (slot 7); the wrap can
   # only land on slot 6 (Item), and the next turn's X recovers from that.
-  if ($hp -ge 0 -and $hp -lt $FleeBelow -and -not $fledThisBattle) {
+  if ($hp -ge 0 -and $hp -lt $FleeBelow -and $hpLowRuns -ge 2 -and -not $fledThisBattle) {
     $fledThisBattle = $true
     [F17]::Key($h, 0x58, 0x2D, $false)
     Start-Sleep -Milliseconds 260
@@ -1541,6 +1626,13 @@ while ((Get-Date) -lt $deadline) {
       if ($p[1] -gt 0) { [F17]::Key($h, 0x5A, 0x2C, $false); Start-Sleep -Milliseconds 900 } }
     "$ts,flee,$hp,$ds,-,hp below $FleeBelow" | Add-Content $LogPath
     "$ts FLEE hp=$hp% (below $FleeBelow%)"
+    continue
+  }
+  # One low read may be a hit flash (live 08:03:48: hp=12 on a party at 82%);
+  # two are the truth. Until the second arrives, spend no turn: attacking at
+  # 23% and then fleeing wastes the very HP the flee is trying to protect.
+  if ($hp -ge 0 -and $hp -lt $FleeBelow -and $hpLowRuns -lt 2 -and -not $fledThisBattle) {
+    Start-Sleep -Milliseconds 400
     continue
   }
 

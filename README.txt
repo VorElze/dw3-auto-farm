@@ -145,6 +145,24 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.25: bar HP akhirnya terbaca, jadi bot berhenti menyerang di HP 24%
+      dan Power Charge benar-benar diminum. Uji "oranye" v2.22 (R>=200 dan
+      B<=80) dipakai membuang bar EXP, tapi isi bar HP ternyata kuning
+      255,216,74 dan ikut lolos uji itu (isi EXP 255,156,28). Frame HP dibuang
+      dan frame DS dicatat sebagai HP: pada klien 919x740 layar menampilkan
+      HP 1401/5816 (24%) dan DS 364/829, engine membaca hp=66 ds=-1. Bot
+      menyerang di HP 24% dan tidak pernah minum Power Charge (ambang heal 55,
+      ambang kabur 30 tidak pernah tercapai karena HP palsu selalu 66-67).
+      Sekarang uji oranye juga menuntut G<=190: frame yang sama terbaca 23/66,
+      dan heal langsung bekerja (08:11:26 heal 23 -> 41, 08:11:57 heal 41 -> 59,
+      lalu field HP 5636/5816 = 97%). Tiga pengaman ikut masuk: frame yang
+      HUD-nya tiba-tiba mengecil (cb 731 -> 563 saat fade) tidak dianggap panel
+      lagi; chat_lock butuh dua frame cerah berturut-turut dan dilarang saat
+      panel MENANG/MENU terbaca; HP rendah butuh dua bacaan sebelum Kabur dan
+      selama menunggu konfirmasi bot tidak menyerang. Sandbox: NORMAL 7-10
+      giliran (Enter saja, Z=0), -Field dan -PaleField 0 giliran, -Silent
+      refused=3 lalu turun skill, -ChatTrap pulih sekali Esc, -Menu menu_close=1,
+      -NoPlate dan -WidePlate menyerang normal.
       v2.24: giliran battle benar-benar tereksekusi, dan peta kosong tidak
       lagi diserang. (1) Konfirmasi serangan ternyata Enter, bukan Z: hint bar
       perintah berbunyi "Panah pilih 2/Enter konfirmasi". Live pada peta luar
