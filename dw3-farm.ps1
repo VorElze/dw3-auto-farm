@@ -173,7 +173,7 @@ $ErrorActionPreference = "Stop"
 # gelap). Giliran sekarang juga wajib membawa HUD musuh (EnemyHud: baris dengan
 # run panel maroon 42,8,16 sepanjang 70+ px; lapangan 0-1 baris, battle asli
 # 5-69 baris, terukur live 12 Des 2026 di 1121x691).
-$BotVersion = "2.28"
+$BotVersion = "2.29"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -517,7 +517,9 @@ public class F17 {
   // "Tutup game". The one thing the world cannot fake is the selected row: a
   // wide flat brown highlight bar. Measured at 955x693 the bar is a 254 px run
   // of (80,46,26) on 7 consecutive rows; the longest brown run on the field is
-  // 39 px, on a battle frame 0, in the bag 2. Run length is the separator.
+  // 39 px, on a battle frame 0. Run length is the separator. The bag is the one
+  // screen that fakes it: its selected item row measured 320 px (farm-183137
+  // 18:43, "Power Charge"), so callers must check InvPct before trusting this.
   public static int MenuPanel(Bitmap b) {
     int W=b.Width, H=b.Height, cb=CB;
     int cy=(31+cb)/2;
@@ -887,6 +889,7 @@ $fledThisBattle = $false
 $turnAt = Get-Date
 $stuckStage = 0
 $menuTries = 0
+$menuMiss = 0
 $confirmTries = 0
 $dialogTries = 0
 $turnKey = ""
@@ -1159,6 +1162,25 @@ while ((Get-Date) -lt $deadline) {
     ($barFrame -or ($goldOk -and $tanL -ge [int](300 * $sx * $sx)) -or
       ($inBattle -and $r -ge 1 -and $r -le 3))
 
+  # The bag wears the MENU panel's clothes: its selected item is the same flat
+  # brown bar (run=320) and the "USE ON WHOM?" banner is white text in the
+  # WinTitle box, so one frame reads as MENU and the next as a victory panel.
+  # Esc ("back") then Z ("use") alternated for four minutes without ever closing
+  # the bag in farm-183137 (18:43:32..18:47:49, then again from 18:49:28 until
+  # the user stopped it: 366 rows, both keys every second, no heal and no
+  # MENANG). InvPct is the one signal the ESC panel cannot fake (it fills the
+  # item grid), so a bag frame goes to CloseBag - Esc, X, I - before the MENU
+  # rule runs. X is the key the alternation never sent: it cancels "USE ON WHOM?"
+  # so the following I can close the bag.
+  if ($menu -gt 0 -and $invPct -ge 15) {
+    [void](CloseBag)
+    $menuTries = 0; $menuMiss = 0
+    "$ts,menu_close,$hp,$ds,-,bag read as MENU run=$menu invPct=$invPct -> close" | Add-Content $LogPath
+    "$ts BAG read as MENU (run=$menu, invPct=$invPct) - closing"
+    Start-Sleep -Milliseconds 250
+    continue
+  }
+
   # The ESC/MENU panel must be cleared before any other key. Its own close key
   # is Esc, so this costs nothing and never activates a row; the walker's arrows
   # over the same screen would move the cursor onto "Tutup game".
@@ -1171,12 +1193,18 @@ while ((Get-Date) -lt $deadline) {
       Start-Sleep -Milliseconds 300
       [F17]::Key($h, 0x5A, 0x2C, $false)
     }
+    # The counter used to be cleared on every single clean frame, and the frames
+    # alternate (MENU, panel, MENU, panel), so $menuTries never passed 1 and the
+    # Z rung above never fired: farm-183137 logged "try=1" 366 times. Only eight
+    # clean frames in a row forget the tries.
+    $menuMiss = 0
     "$ts,menu_close,$hp,$ds,-,MENU panel run=$menu try=$menuTries -> Esc" | Add-Content $LogPath
     "$ts MENU panel (run=$menu) -> Esc"
     Start-Sleep -Milliseconds 300
     continue
   }
-  $menuTries = 0
+  $menuMiss++
+  if ($menuMiss -ge 8) { $menuTries = 0 }
 
   # --- freeze clock -------------------------------------------------------
   # Keyed on HP, DS and the enemy HP fill: the plate width jitters between
@@ -1281,7 +1309,10 @@ while ((Get-Date) -lt $deadline) {
     # scenery that cleared the white-glyph threshold (win 200..2438), and each
     # one spent a Z press on a frame that had nothing to advance. Requiring an
     # unreadable HP bar keeps the fast path for the panel and drops the noise.
-    if ($win -ge 200 -and $hp -lt 0) {
+    # The bag also hides the HUD and puts white text ("USE ON WHOM?") in that
+    # box, and it measured 245 there in farm-183137 - below the 534 of a result
+    # page, which is why invPct keeps it out: Z on the bag spends an item.
+    if ($win -ge 200 -and $hp -lt 0 -and $invPct -lt 15) {
       [F17]::Key($h, 0x5A, 0x2C, $false)
       "$ts,panel_advance,$hp,$ds,-,MENANG win=$win" | Add-Content $LogPath
       # The result panel is the end of the fight, not a frame inside it. Clear

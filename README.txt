@@ -145,6 +145,22 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.29: Tas tidak lagi disangka panel MENU: bot berhenti memutar Esc/Z di
+      dialog "USE ON WHOM?". Log farm-183137 menunjukkan bot terjebak 257
+      detik di layar tas (18:43:32..18:47:49) lalu mengulang pola sama mulai
+      18:49:28: 366 baris, menu_close run=320 try=1 -> Esc dan panel_advance
+      MENANG win=245 bergantian tiap detik, HP/DS tak pernah terbaca, tanpa
+      heal dan tanpa MENANG. Baris pilihan item di tas adalah garis coklat
+      datar yang sama dengan baris sorot panel MENU (run=320), dan banner
+      "USE ON WHOM?" berisi teks putih di kotak WinTitle (win=245, di bawah
+      534 milik panel hasil), jadi satu frame terbaca MENU dan frame berikut
+      terbaca panel MENANG. InvPct >= 15 (satu-satunya sinyal yang tidak bisa
+      dipalsukan panel ESC) sekarang mengirim frame tas ke CloseBag - Esc, X,
+      I - sebelum aturan MENU jalan; X membatalkan "USE ON WHOM?" sehingga I
+      berikutnya menutup tas. Jalur cepat MENANG kini menuntut invPct < 15,
+      jadi Z tidak membuang item, dan $menuTries baru direset setelah 8 frame
+      bersih berturut-turut (dulu satu frame bergantian membuat try selalu 1
+      sehingga rung Z di detik ke-6 tidak pernah ditembak).
       v2.28: tebing Shell Beach tidak lagi dipalsukan jadi battle. v2.27
       menuntut kerangka emas + plakat gelap, dan itu masih lolos: run GUI live
       farm-133155 pukul 13:32 berdiri dekat tebing dan mencatat 30 basic dengan
