@@ -145,6 +145,22 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.27: Lapangan bergaris emas tidak lagi diserang, dan battle tidak lagi
+      ditinggal di detik ke-40. Pagar emas Shell Beach masuk ke band command
+      bar dan terbaca satu run 71..204 px, jadi bot mengira sedang battle lalu
+      menekan basic berulang tanpa musuh: tidak pernah ada MENANG, hp=97 ds=1
+      beku, karakter diam (farm-101323, live 10:47). Kerangka emas sekarang
+      wajib disertai plakat gelap di bawahnya (BarPlaque; bar asli 29-40%,
+      lapangan 10-15%, ambang 22), jadi lapangan kembali dilewati walker. Jam
+      beku juga tidak lagi hanya memantau HP/DS: basic attack tidak mengubah
+      keduanya, jadi battle sehat terbaca beku (live 10:41: 33 basic di
+      hp=97 ds=1, Kabur di detik ke-40, tanpa MENANG). Sekarang isi bar HP
+      musuh ikut dihitung (EnemyHp; live 1548 -> 1032 -> 516 -> 0 saat tiap
+      musuh mati), jadi setiap pukulan yang mendarat mereset jam beku.
+      Konfirmasi giliran tetap Z (diuji live: 2 tidak menutup perintah Run, Z
+      berikutnya mengakhiri battle); Enter tetap dilarang. Uji hint row dihapus
+      dari turnReady (dialog bisu sudah ditangkap inBattle + plate 1..3) dan
+      panel MENANG mereset inBattle.
       v2.26: Enter dihapus dari semua aksi, konfirmasi giliran pakai Z. Klien
       terbaru menulis hint "Z/Enter", dan v2.24 mengirim Enter. Di klien ini
       Enter membuka kotak free chat; kotak itu memegang fokus keyboard dan

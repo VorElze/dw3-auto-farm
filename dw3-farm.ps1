@@ -152,7 +152,22 @@ $ErrorActionPreference = "Stop"
 # (giliran, dialog status, pakai item, siklus macet) memakai Z (VK 0x5A, scan
 # 0x2C); tidak ada satu pun 0x0D yang dikirim ke game. Aturan ini juga ditulis
 # di AGENTS.md dan dijaga scripts/check-keys.ps1, yang dipanggil build-gui.cmd.
-$BotVersion = "2.26"
+# v2.27 = lapangan bergaris emas tidak lagi diserang. Pagar emas Shell Beach
+# masuk ke band command bar dan terbaca satu run 71..204 px (live 10:47,
+# hp=97 ds=1), jadi bot mengira sedang battle dan menghabiskan menit-menit
+# menekan basic tanpa musuh: tidak pernah ada MENANG dan HP/DS beku. Kerangka
+# emas sekarang wajib disertai plakat gelap di bawahnya (BarPlaque; bar asli
+# 29-40 %, lapangan 10-15 %), jadi lapangan kembali dilewati walker. Jam beku
+# juga tidak lagi hanya memantau HP/DS: basic attack tidak mengubah keduanya,
+# jadi battle sehat terbaca beku, bot lari di detik ke-40 dan tidak pernah
+# MENANG (live 10:41: 33 basic hp=97 ds=1, tanpa MENANG). Sekarang isi bar HP
+# musuh ikut dihitung (EnemyHp; live 1548 -> 1032 -> 516 -> 0 saat tiap musuh
+# mati), jadi setiap pukulan yang mendarat mereset jam beku. Konfirmasi
+# giliran tetap Z (diuji live: '2' tidak menutup perintah Run, Z berikutnya
+# mengakhiri battle); Enter tetap dilarang karena membuka free chat. Uji hint
+# row dihapus dari $turnReady (dialog bisu sudah tertangkap inBattle + plate
+# 1..3) dan panel MENANG mereset $inBattle.
+$BotVersion = "2.27"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -355,6 +370,42 @@ public class F17 {
       if (n>best) { best=n; bestSpan = mx<0?0:mx-mn+1; }
     }
     return new int[]{best, bestSpan};
+  }
+  // The command bar sits on a dark plaque. A gold run alone can be scenery: on
+  // Shell Beach a real golden fence crosses the bottom of the field and measured
+  // 71..204 px in one run inside this very band (live 10:47, hp=97 ds=1, no
+  // turn ever resolved because there was no enemy). The plaque just below the
+  // frame is what the field cannot fake. Measured in the 26 px band centred on
+  // the bar: real command bars 29 % (Attack) and 40 % (Battle Tomahawk), Shell
+  // Beach field 10..15 %. Require 22 %.
+  public static int BarPlaque(Bitmap b) {
+    int cb=CB, cx=b.Width/2; double sx=Sx(b), sy=cb/(double)REF_CB;
+    int y0=cb-(int)(84*sy), y1=cb-(int)(58*sy), hw=(int)(130*sx);
+    int tot=0, dark=0;
+    for (int y=y0;y<=y1;y++) for (int x=cx-hw;x<=cx+hw;x++) {
+      if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y); tot++;
+      if (Math.Max(c.R,Math.Max(c.G,c.B)) < 100) dark++;
+    }
+    return tot==0 ? 0 : (dark*100/tot);
+  }
+  // Green fill of the enemy HP bars in the top-right battle HUD (party battles
+  // stack up to three panels). A basic attack changes neither the party's HP nor
+  // its DS, so the freeze clock ("$hp|$ds") saw a perfectly healthy battle as
+  // frozen: live 12 Dec 10:41 logged 33 basic rows at hp=97 ds=1, escalated at
+  // 20 s and fled at 40 s, so no fight ever reached MENANG. This is the honest
+  // "the turn landed" signal. Measured live on a 3-enemy party battle at
+  // 1121x691: 1548 -> 1032 -> 516 -> 0 as each enemy died (each bar is 516 px),
+  // and 21 px on the Shell Beach field (minimap green). The fill is (110,230,154)
+  // on a (42,8,16) panel, so the strict colour keeps white text (244,246,255)
+  // and the tan labels (138,90,52) out.
+  public static int EnemyHp(Bitmap b) {
+    int x0=b.Width-(int)(250*Sx(b)), y1=(int)(CB*0.40);
+    int n=0;
+    for (int y=0;y<=y1;y++) for (int x=x0;x<b.Width;x++) {
+      if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+      if (c.G>=190&&c.G>=c.R+50&&c.G>=c.B+40) n++;
+    }
+    return n;
   }
   // White typed text inside the chat entry at the bottom right. While that box
   // holds keyboard focus every posted key is typed into it instead of reaching
@@ -844,6 +895,11 @@ $fieldRuns = 0
 # "Tombol game (WAJIB)". Level 1 = Z only (the normal case), 2 = Z then '2',
 # 3 = Z, '2' then Z: the last Z answers a list that the '2' itself opened.
 function Confirm { param($hwnd, $level = 1)
+  # The command bar's hint row writes "Arrows choose  2/Enter confirm", but on
+  # this client Z is the key that actually confirms (tested live: a bare '2'
+  # left the Run command waiting, the next Z ended the battle). Enter is still
+  # banned - it opens the free chat and keeps keyboard focus - so Z stays. The
+  # digit 2 is the second rung for dialogs that drop Z.
   [F17]::Key($hwnd, 0x5A, 0x2C, $false)
   Start-Sleep -Milliseconds 700
   if ($level -ge 2) {
@@ -980,6 +1036,8 @@ while ((Get-Date) -lt $deadline) {
   $hint = [F17]::HintRow($img)
   $gold = [F17]::BarGold($img)
   $gline = [F17]::BarGoldLine($img)
+  $eHp = [F17]::EnemyHp($img)
+  $plaque = [F17]::BarPlaque($img)
   $r = $pl[1]
   $hp = $hd[0]; $ds = $hd[1]
   # A bar with almost no fill cannot be measured: at 2/1064 DS the fill is two
@@ -1048,7 +1106,7 @@ while ((Get-Date) -lt $deadline) {
   # run on a single band row (112..196 px on the wedged battle frames live-now,
   # live-216-now, dw3-live2), while no field row of that map exceeds 12 px.
   # BarGoldLine reports that longest run; it is the signal the field cannot fake.
-  $barFrame = $goldOk -and ($gline[0] -ge [int](40 * $sx)) -and ($gline[1] -ge [int](100 * $sx))
+  $barFrame = $goldOk -and ($gline[0] -ge [int](40 * $sx)) -and ($gline[1] -ge [int](100 * $sx)) -and ($plaque -ge 22)
   # The plate span alone cannot carry a turn: on GuSlinger 1F the pale floor of
   # the command-bar band plus the party HUD's gold read plate=75, gold=43/52 and
   # bar=925 while standing on the map, so "gold frame + 20 px label" declared a
@@ -1056,10 +1114,14 @@ while ((Get-Date) -lt $deadline) {
   # an empty map (farm-054236: 483 basic rows, hp 88 -> 97, ds 1, MENU reopened
   # every 3 s). TanLabel counts the label's own tan glyphs instead of its span:
   # field 11..36 px, every real command bar 1016..1717 px at 1616x939.
+  # The hint row alone is not proof of a turn: Shell Beach's snow fills the band
+  # and measured bar=15720, hint=344 on a 1105x652 field (farm-101323, standing
+  # still), so an unconditional hint test can call the field a turn. A pending
+  # confirm inside a live fight is already covered by "inBattle and plate 1..3":
+  # that dialog collapses the action label and does not need the hint row.
   $turnReady = ($bar -ge (400 * $sx * $sx)) -and
     ($barFrame -or ($goldOk -and $tanL -ge [int](300 * $sx * $sx)) -or
-      ($inBattle -and $r -ge 1 -and $r -le 3) -or
-      ($hint -ge [int](200 * $sx * $sx)))
+      ($inBattle -and $r -ge 1 -and $r -le 3))
 
   # The ESC/MENU panel must be cleared before any other key. Its own close key
   # is Esc, so this costs nothing and never activates a row; the walker's arrows
@@ -1081,15 +1143,19 @@ while ((Get-Date) -lt $deadline) {
   $menuTries = 0
 
   # --- freeze clock -------------------------------------------------------
-  # Keyed on HP and DS only: the plate width jitters between frames on one
-  # unchanged screen (measured 122, 112, 101, 132 within seven seconds), and the
-  # map header flickers on the same screen, so neither can start or reset the
-  # timer. HP and DS only move when a turn really resolves. The clock has to run
-  # for the panel path too - farm-190320 logged "Z step 2 .. Z step 382" between
-  # 19:26 and 19:35 (246 panel_advance rows, hp=11 ds=5 unchanged) on one screen
-  # whose hint row read "Panah pilih 2/Enter konfirmasi": the panel cycle has no
-  # escalation of its own, so it pressed X/Z/X/I forever.
-  $key = "$hp|$ds"
+  # Keyed on HP, DS and the enemy HP fill: the plate width jitters between
+  # frames on one unchanged screen (measured 122, 112, 101, 132 within seven
+  # seconds), and the map header flickers on the same screen, so neither can
+  # start or reset the timer. HP and DS only move when the party is hit or a
+  # skill is paid for - a basic attack moves neither, which is why a healthy
+  # party battle read as frozen (live 10:41: 33 basics at hp=97 ds=1, fled at
+  # 40 s, no MENANG). The enemy HP fill is the turn-landed signal: it drops on
+  # every landed attack and by a whole bar when an enemy dies. The clock has to
+  # run for the panel path too - farm-190320 logged "Z step 2 .. Z step 382"
+  # between 19:26 and 19:35 (246 panel_advance rows, hp=11 ds=5 unchanged) on
+  # one screen whose hint row read "Panah pilih 2/Enter konfirmasi": the panel
+  # cycle has no escalation of its own, so it pressed X/Z/X/I forever.
+  $key = "$hp|$ds|$eHp"
   if ($key -ne $turnKey) {
     $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0; $dialogTries = 0
   }
@@ -1182,6 +1248,9 @@ while ((Get-Date) -lt $deadline) {
     if ($win -ge 200 -and $hp -lt 0) {
       [F17]::Key($h, 0x5A, 0x2C, $false)
       "$ts,panel_advance,$hp,$ds,-,MENANG win=$win" | Add-Content $LogPath
+      # The result panel is the end of the fight, not a frame inside it. Clear
+      # the battle state here so the next clean frame is walked, not fought.
+      $inBattle = $false; $skillIdx = 0; $skillMiss = 0; $prevDs = -1; $basicRun = 0; $probeWait = 3
       Start-Sleep -Milliseconds 450
       continue
     }
@@ -1239,24 +1308,14 @@ while ((Get-Date) -lt $deadline) {
         $lastHeal = Get-Date; continue
       }
       # The Z above put the cursor on the first item; this Z is the game's
-      # "pakai" over the partner list that appears with it.
+      # "pakai" over the partner list that appears with it (v2.25 moved this
+      # step from Enter to Z; Enter is banned because it opens the free chat).
       #
-      # Do NOT gate this on the "PAKAI KE SIAPA?" dialog being detected. The old
-      # gate measured DialogWhite in a fixed 110x27 box (ref 515..625 / 355..382)
-      # and demanded 250 white pixels; that box only clips the dialog's top edge,
-      # so a real dialog measured 111 px on a 955x693 client (33 px with no dialog
-      # at all) and every heal was aborted before the "pakai" key was ever sent:
-      # the bag opened, the item was picked, the partner list showed, the bag was
-      # closed, HP never moved. Measured on the live client instead - one Z shows
-      # the list (V-mon 329/5125), the next Z applies it (V-mon 1329/5125,
-      # "T encher 5" -> 4), and the dialog stays up until the bag is closed.
-      #
-      # The effect is the only honest gate, and HP is unreadable while the bag
-      # covers the HUD, so: try Z as the "pakai" key, close the bag, read HP, and
-      # only if nothing changed reopen and retry. The retry uses Z again: the hint
-      # row reads "Z/Enter pakai" and Enter is banned because it opens the free
-      # chat and takes keyboard focus (see AGENTS.md). Two attempts, at most two
-      # items spent.
+      # Do NOT gate this on the "PAKAI KE SIAPA?" dialog being detected: the old
+      # DialogWhite box only clipped the dialog's top edge, so real dialogs
+      # measured as empty and every heal aborted before the apply key was sent.
+      # The effect is the only honest gate - close the bag, read HP, and only if
+      # nothing changed reopen and retry. Two attempts, at most two items spent.
       $end = -1
       for ($try = 0; $try -lt 2; $try++) {
         $useVk = @(0x5A, 0x2C)
@@ -1530,10 +1589,9 @@ while ((Get-Date) -lt $deadline) {
         [F17]::KeyUp($h, $k[0], $k[1])
       }
       Start-Sleep -Milliseconds 300
-      # Level 3 now posts '2' and a second Z instead of '2' and Enter: the hint
-      # row says "Z/Enter", and a status dialog ("bisu"/silenced skill) drops a
-      # bare Z on the floor while the digit 2 picks the option and the second Z
-      # confirms it.
+      # Level 3 posts Z, the digit 2 and Z again: the hint row writes "2/Enter"
+      # but Z is the key that lands, while a status dialog ("bisu"/silenced
+      # skill) or a panel can drop either one, so try both.
       Confirm $h 3
       "$ts,stuck_flush,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
       "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release + Z + 2"
@@ -1589,9 +1647,9 @@ while ((Get-Date) -lt $deadline) {
     }
     # Past the 80 s panel cycle: rotate one X + one key that the rungs above have
     # not used yet, then Z. Left walks a cursor parked on a command back toward
-    # slot 1; the digit 2 answers the hint row; Right moves it forward. m=1
-    # double-taps Z because Enter is banned in v2.26 (it opened the free chat and
-    # swallowed every later key).
+    # slot 1; the digit 2 in m=2 is the dialog alternative; Right moves it
+    # forward. Enter is banned in v2.26 (it opened the free chat and swallowed
+    # every later key); Z is the key that confirms on this client.
     $stuckStage = $rung
     $m = $rung % 4
     [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 300
@@ -1689,18 +1747,18 @@ while ((Get-Date) -lt $deadline) {
     [F17]::Key($h, 0x27, 0x4D, $true)
     Start-Sleep -Milliseconds 240
   }
-  # Confirm the turn with Z. The client's hint row now reads "Z/Enter"; both keys
-  # mean the same thing to the game, but Enter also opens the free-chat box and
-  # that box keeps keyboard focus, so every later key is typed into it. Enter is
-  # banned - see AGENTS.md. v2.24 used Enter here only because the older client
-  # drew "2/Enter konfirmasi" and Z did nothing on that screen.
+  # Confirm the turn with Z. Tested live on the same command bar: a bare '2'
+  # (the hint row's "2/Enter confirm") left the Run command waiting and the next
+  # Z ended the battle, so Z is the key that lands. Enter is banned because it
+  # opens the free chat and keeps keyboard focus (see AGENTS.md).
   [F17]::Key($h, 0x5A, 0x2C, $false)
   $turn++
   Start-Sleep -Milliseconds 750
 
   $c = Cap $h
   $ds2 = -1; $hp2 = -1
-  if ($null -ne $c) { $hd2 = [F17]::HpDs($c); $ds2 = $hd2[1]; $hp2 = $hd2[0]; $c.Dispose() }
+  $eHp2 = -1
+  if ($null -ne $c) { $hd2 = [F17]::HpDs($c); $ds2 = $hd2[1]; $hp2 = $hd2[0]; $eHp2 = [F17]::EnemyHp($c); $c.Dispose() }
   # The DS bar is not redrawn the instant Z lands: a skill animation runs for a
   # couple of seconds before the cost is drawn. One read at 750 ms logged "slot 3
   # gave no DS drop" on turns where the cost had simply not appeared yet, and two
@@ -1753,8 +1811,8 @@ while ((Get-Date) -lt $deadline) {
     }
   }
   $kind = switch ($want) { 1 { "basic" } 2 { "HammerPunch" } 3 { "VBreath" } default { "?" } }
-  "$ts,$kind,$hp,$ds,$want,hp2=$hp2 ds2=$ds2 r=$r gold=$($gold[0])" | Add-Content $LogPath
-  "$ts $kind hp=$hp% ds=$ds slot=$want -> hp2=$hp2 ds2=$ds2"
+  "$ts,$kind,$hp,$ds,$want,hp2=$hp2 ds2=$ds2 e=$eHp2 r=$r gold=$($gold[0])" | Add-Content $LogPath
+  "$ts $kind hp=$hp% ds=$ds slot=$want -> hp2=$hp2 ds2=$ds2 ehp=$eHp2"
 }
 
 "done ver=$BotVersion window=${w0}px basic_actions=$basics skill_fired=$skillFired skill_fallback=$skillNotfound heals=$heals heal_failed=$healFails unknown_screens=$unknown min_hp=$minHp field_walks=$walks fish_casts=$fishCasts fish_reels=$fishReels"

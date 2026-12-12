@@ -7,14 +7,18 @@ Tujuannya: setiap update, dari siapa pun dan PC mana pun, berakhir dengan tag
 ## Tombol game (WAJIB)
 
 **Jangan pernah mengirim Enter / VK_RETURN (`0x0D`) ke window DW3 Online.**
-Layar game memang menulis hint `Z/Enter` (dulu `2/Enter`), tapi Enter membuka
-**kotak free chat**. Kotak itu memegang fokus keyboard, lalu semua tombol bot
-berikutnya masuk ke dalam kotak dan tidak pernah sampai ke game, sehingga
-giliran menggantung. Itu bug v2.13 dan terulang di v2.24 sampai v2.25.
+Enter membuka **kotak free chat**. Kotak itu memegang fokus keyboard, lalu
+semua tombol bot berikutnya masuk ke dalam kotak dan tidak pernah sampai ke
+game, sehingga giliran menggantung. Itu bug v2.13 dan v2.24.
 
-- Konfirmasi apa pun (giliran serangan, dialog status/bisu, "pakai" item, rung
-  tangga macet) memakai **Z**: `[F17]::Key($h, 0x5A, 0x2C, $false)`.
-- Rung kedua boleh memakai digit `2`: `[F17]::Key($h, 0x32, 0x03, $false)`.
+**Konfirmasi memakai Z**, juga saat hint bar perintah berbunyi
+`Arrows choose  2/Enter confirm`. Diuji live 12 Des 2026: satu `2` (VK `0x32`)
+tidak menutup perintah "Run" yang sedang menunggu, sedangkan Z berikutnya
+mengakhiri battle. Enter tetap dilarang. Digit `2` hanya rung kedua di tangga
+macet untuk dialog yang menjatuhkan Z.
+
+- Konfirmasi giliran / dialog: `[F17]::Key($h, 0x5A, 0x2C, $false)`.
+- Rung kedua: digit `2`, `[F17]::Key($h, 0x32, 0x03, $false)`.
 - **Esc bukan pengganti Enter**: di klien ini Esc membuka panel MENU. Esc hanya
   dipakai untuk menutup kotak chat yang sudah terlanjur fokus.
 - `gui/Dw3FarmGui.cs` boleh memakai `Keys.Enter` untuk tombol window GUI
@@ -24,6 +28,20 @@ giliran menggantung. Itu bug v2.13 dan terulang di v2.24 sampai v2.25.
   Jangan menghapus panggilan itu, dan jangan melemahkan skripnya.
 - Kalau suatu aksi terasa "butuh Enter", cari tombol lain (Z, `2`, X, panah)
   atau perbaiki logikanya. Menambah `0x0D` bukan solusi.
+
+**Deteksi giliran: jangan percaya satu garis emas.** Pagar emas di lapangan
+(Shell Beach) masuk ke band command bar dan sempat membuat bot menyerang
+lapangan selama menit-menit (v2.27). Kerangka emas hanya dihitung giliran kalau
+plakat gelap di bawahnya ikut terdeteksi (`BarPlaque >= 22`). Kalau mengubah
+detektor itu, uji dulu di lapangan **dan** di battle asli, dan pastikan baris
+`MENANG` muncul saat lawan benar-benar habis.
+
+**Jam beku wajib memantau HP musuh, bukan cuma HP/DS party.** Basic attack
+tidak mengubah HP maupun DS party, jadi battle sehat terbaca "beku": v2.27
+sempat `Kabur` di detik ke-40 dan tidak pernah `MENANG`. `EnemyHp` (isi bar HP
+musuh di HUD kanan atas) yang dipakai sebagai sinyal giliran benar-benar
+mendarat; live 3 musuh terbaca `1548 -> 1032 -> 516 -> 0`. Jangan hapus dari
+`$key` jam beku tanpa menggantinya dengan sinyal progres lain.
 
 ## Rilis (WAJIB)
 
