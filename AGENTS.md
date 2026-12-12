@@ -4,6 +4,27 @@ Dokumen ini dibaca otomatis oleh agen AI (OpenCode) dan manusia di PC mana pun.
 Tujuannya: setiap update, dari siapa pun dan PC mana pun, berakhir dengan tag
 **dan** GitHub Release yang bisa di-download.
 
+## Tombol game (WAJIB)
+
+**Jangan pernah mengirim Enter / VK_RETURN (`0x0D`) ke window DW3 Online.**
+Layar game memang menulis hint `Z/Enter` (dulu `2/Enter`), tapi Enter membuka
+**kotak free chat**. Kotak itu memegang fokus keyboard, lalu semua tombol bot
+berikutnya masuk ke dalam kotak dan tidak pernah sampai ke game, sehingga
+giliran menggantung. Itu bug v2.13 dan terulang di v2.24 sampai v2.25.
+
+- Konfirmasi apa pun (giliran serangan, dialog status/bisu, "pakai" item, rung
+  tangga macet) memakai **Z**: `[F17]::Key($h, 0x5A, 0x2C, $false)`.
+- Rung kedua boleh memakai digit `2`: `[F17]::Key($h, 0x32, 0x03, $false)`.
+- **Esc bukan pengganti Enter**: di klien ini Esc membuka panel MENU. Esc hanya
+  dipakai untuk menutup kotak chat yang sudah terlanjur fokus.
+- `gui/Dw3FarmGui.cs` boleh memakai `Keys.Enter` untuk tombol window GUI
+  sendiri, tapi tidak boleh mengirim `0x0D` ke game.
+- Penjaga: **`.\scripts\check-keys.ps1` wajib lolos**. `build-gui.cmd` sudah
+  memanggilnya dan membatalkan build kalau `0x0D` muncul lagi di kode.
+  Jangan menghapus panggilan itu, dan jangan melemahkan skripnya.
+- Kalau suatu aksi terasa "butuh Enter", cari tombol lain (Z, `2`, X, panah)
+  atau perbaiki logikanya. Menambah `0x0D` bukan solusi.
+
 ## Rilis (WAJIB)
 
 1. **Naikkan versi sebelum rilis.** Versi tinggal di dua tempat dan harus sama:

@@ -145,7 +145,14 @@ $ErrorActionPreference = "Stop"
 # menyerang di HP 24% dan tidak pernah meminum Power Charge. Sekarang uji oranye
 # menuntut G<=190 juga (EXP 255,156,28; HP 255,216,74): frame yang sama terbaca
 # 23/66, dan heal langsung jalan (live 08:11: 23 -> 41 -> 59).
-$BotVersion = "2.25"
+# v2.26 = Enter dilarang total. Klien terbaru menampilkan hint "Z/Enter", dan
+# v2.24 mengirim Enter sebagai konfirmasi giliran; di klien ini Enter membuka
+# kotak free chat, kotak itu memegang fokus keyboard, lalu semua tombol bot
+# masuk ke dalam kotak dan giliran menggantung. Sekarang SEMUA konfirmasi
+# (giliran, dialog status, pakai item, siklus macet) memakai Z (VK 0x5A, scan
+# 0x2C); tidak ada satu pun 0x0D yang dikirim ke game. Aturan ini juga ditulis
+# di AGENTS.md dan dijaga scripts/check-keys.ps1, yang dipanggil build-gui.cmd.
+$BotVersion = "2.26"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -829,18 +836,13 @@ $fishCasts=0; $fishReels=0; $lastCast=(Get-Date).AddSeconds(-30)
 $castWaitUntil=[DateTime]::MinValue; $lastStep=(Get-Date); $reelWaitUntil=[DateTime]::MinValue
 $fieldRuns = 0
 
-# Confirm key ladder for a battle dialog. The game's own hint row reads
-# "Panah pilih  2/Enter konfirmasi", so Enter and the digit 2 are confirms too -
-# and a dialog raised by a status ("tidak bisa memakai skill") ignores Z alone.
-# That was the freeze: the plate collapsed to 1-3 px, the hint row stayed lit,
-# and every posted Z was dropped, so nothing in the frame ever changed again.
-# Level 1 = Z only (the normal case), 2 = Z then '2', 3 = Z, '2' then Enter.
-#
-# Enter comes last for a reason: with no dialog up it does not confirm anything,
-# it opens the chat entry, and a focused entry eats every later key. Measured on
-# the live client at 1025x672: Enter turned ChatTyped from 0 to 304 while Z and
-# '2' left it at 0. So nothing is posted after Enter, and the box is closed again
-# immediately (see CloseChat).
+# Confirm key ladder for a battle dialog. The client currently prints the hint
+# "Z/Enter", and Z is the safe half of that pair: Enter opens the free-chat box,
+# the box keeps keyboard focus, and every later key is typed into it instead of
+# the game (measured on the live client: Enter turned ChatTyped 0 -> 304 while Z
+# and '2' left it at 0). Enter is therefore never posted - see AGENTS.md
+# "Tombol game (WAJIB)". Level 1 = Z only (the normal case), 2 = Z then '2',
+# 3 = Z, '2' then Z: the last Z answers a list that the '2' itself opened.
 function Confirm { param($hwnd, $level = 1)
   [F17]::Key($hwnd, 0x5A, 0x2C, $false)
   Start-Sleep -Milliseconds 700
@@ -849,7 +851,7 @@ function Confirm { param($hwnd, $level = 1)
     Start-Sleep -Milliseconds 600
   }
   if ($level -ge 3) {
-    [F17]::Key($hwnd, 0x0D, 0x1C, $false)
+    [F17]::Key($hwnd, 0x5A, 0x2C, $false)
     Start-Sleep -Milliseconds 600
     [void](CloseChat $hwnd)
   }
@@ -859,9 +861,9 @@ function Confirm { param($hwnd, $level = 1)
 # key - Z, X, the arrows and the walker's W/A/S/D - so the game goes nowhere.
 # That is the shape of farm-092849.log: 92 s in a battle frame (plate 122) with
 # HP 84 / DS 64 frozen, 24 attack turns and not one skill fired. Esc closes the
-# entry (verified live: the placeholder comes back and the field responds), but
-# the typed text stays in the box, so a later Enter re-opens it with the same
-# junk - hence Esc after every Enter, never before.
+# entry (verified live: the placeholder comes back and the field responds).
+# This bot never focuses the box itself because it never posts Enter (v2.26),
+# but a human - or an older build - can leave it focused, so the guard stays.
 # ChatTyped reads 0 on an idle box, 39 on a focused empty one (the caret) and
 # 316 with text in it; 40 ref-px² sits between the idle and the caret.
 function CloseChat { param($hwnd)
@@ -872,7 +874,7 @@ function CloseChat { param($hwnd)
   if ($on -lt [int](40 * $sx * $sx)) { return $false }
   [F17]::Key($hwnd, 0x1B, 0x01, $false)
   Start-Sleep -Milliseconds 300
-  "$(Get-Date -Format 'HH:mm:ss'),chat_lock,$script:hp,$script:ds,-,chat entry focused after Enter (bright=$on) -> Esc" | Add-Content $script:LogPath
+  "$(Get-Date -Format 'HH:mm:ss'),chat_lock,$script:hp,$script:ds,-,chat entry focused (bright=$on) -> Esc" | Add-Content $script:LogPath
   return $true
 }
 
@@ -1251,13 +1253,14 @@ while ((Get-Date) -lt $deadline) {
       #
       # The effect is the only honest gate, and HP is unreadable while the bag
       # covers the HUD, so: try Z as the "pakai" key, close the bag, read HP, and
-      # only if nothing changed reopen and retry with Enter (the game's own hint
-      # row reads "2/Enter pakai"). Two attempts, at most two items spent.
+      # only if nothing changed reopen and retry. The retry uses Z again: the hint
+      # row reads "Z/Enter pakai" and Enter is banned because it opens the free
+      # chat and takes keyboard focus (see AGENTS.md). Two attempts, at most two
+      # items spent.
       $end = -1
       for ($try = 0; $try -lt 2; $try++) {
         $useVk = @(0x5A, 0x2C)
         if ($try -eq 1) {
-          $useVk = @(0x0D, 0x1C)
           [F17]::Key($h, 0x49, 0x17, $false)
           Start-Sleep -Milliseconds 800
           [F17]::Key($h, 0x5A, 0x2C, $false)
@@ -1472,7 +1475,7 @@ while ((Get-Date) -lt $deadline) {
   # taken once, before the panel path - see the freeze clock above.)
   #
   # Past 20 s the ladder below takes over: a confirm dialog that ignores three
-  # levels of Enter/2 is wedged, not pending, and the ladder presses key sets
+  # levels of Z/2 is wedged, not pending, and the ladder presses key sets
   # Confirm never sends (Left, Right, Esc cycle, re-settle).
   if ($r -ge 1 -and $r -le 3 -and $frozen -ge 4 -and $frozen -lt 20) {
     if ($invPct -ge 15) {
@@ -1513,7 +1516,8 @@ while ((Get-Date) -lt $deadline) {
   # cancelled the swap list the previous Z had opened, so no turn ever resolved
   # and 76 minutes of the run went nowhere. One rung per 20 s, unbounded, and
   # each rung presses a key set the previous one did not: a screen that drops Z
-  # gets Enter and 2, a parked cursor gets Left, a bag or menu gets X and I.
+  # gets the digit 2 and a second Z, a parked cursor gets Left, a bag or menu gets
+  # X and I. (Enter is not part of any rung: it opens the free chat - v2.26.)
   # Rung numbers are the frozen seconds / 20, so 20 -> flush, 40 -> Kabur,
   # 60 -> skip (the Kabur rung leaves $stuckStage at 3), 80 -> panel.
   $rung = [int][Math]::Floor($frozen / 20)
@@ -1526,12 +1530,13 @@ while ((Get-Date) -lt $deadline) {
         [F17]::KeyUp($h, $k[0], $k[1])
       }
       Start-Sleep -Milliseconds 300
-      # Level 3 posts Enter and '2' too: the game's hint row says
-      # "2/Enter konfirmasi", and a status dialog ("bisu"/silenced skill) drops a
-      # bare Z on the floor.
+      # Level 3 now posts '2' and a second Z instead of '2' and Enter: the hint
+      # row says "Z/Enter", and a status dialog ("bisu"/silenced skill) drops a
+      # bare Z on the floor while the digit 2 picks the option and the second Z
+      # confirms it.
       Confirm $h 3
       "$ts,stuck_flush,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
-      "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release + Enter + 2"
+      "$ts STUCK ${frozen}s frozen (hp=$hp% ds=$ds% r=$r) -> key release + Z + 2"
       # Do NOT clear $turnKey here. Clearing it restarted the clock, so the 20 s
       # rung repeated forever and the later rungs never ran: farm-082929 shows
       # 31 stuck_flush rows and zero stuck_tukar/stuck_kabur in eleven minutes.
@@ -1584,12 +1589,14 @@ while ((Get-Date) -lt $deadline) {
     }
     # Past the 80 s panel cycle: rotate one X + one key that the rungs above have
     # not used yet, then Z. Left walks a cursor parked on a command back toward
-    # slot 1; Enter and 2 answer the hint row; Right moves it forward.
+    # slot 1; the digit 2 answers the hint row; Right moves it forward. m=1
+    # double-taps Z because Enter is banned in v2.26 (it opened the free chat and
+    # swallowed every later key).
     $stuckStage = $rung
     $m = $rung % 4
     [F17]::Key($h, 0x58, 0x2D, $false); Start-Sleep -Milliseconds 300
     if ($m -eq 0) { [F17]::Key($h, 0x25, 0x4B, $true); Start-Sleep -Milliseconds 250 }
-    elseif ($m -eq 1) { [F17]::Key($h, 0x0D, 0x1C, $false); Start-Sleep -Milliseconds 350 }
+    elseif ($m -eq 1) { [F17]::Key($h, 0x5A, 0x2C, $false); Start-Sleep -Milliseconds 350 }
     elseif ($m -eq 2) { [F17]::Key($h, 0x32, 0x03, $false); Start-Sleep -Milliseconds 350 }
     else { [F17]::Key($h, 0x27, 0x4D, $true); Start-Sleep -Milliseconds 250 }
     [F17]::Key($h, 0x5A, 0x2C, $false)
@@ -1682,14 +1689,12 @@ while ((Get-Date) -lt $deadline) {
     [F17]::Key($h, 0x27, 0x4D, $true)
     Start-Sleep -Milliseconds 240
   }
-  # The command bar's own hint row is "Panah pilih  2/Enter konfirmasi", and the
-  # confirm key really is Enter, not Z. Verified live at 939x654 on the level-55
-  # space map: Z left "Serang" open with the enemies at 5600/5600 turn after turn
-  # (farm log 06:28-06:29 posted VBreath/HammerPunch/basic every 3 s and no enemy
-  # ever lost HP), the digit '2' at 06:30:10 changed nothing either, and Enter at
-  # 06:30:45 played "V-mon menyerang!" with a 569 damage hit while the target
-  # dropped to 5931. So the turn is entered with Enter.
-  [F17]::Key($h, 0x0D, 0x1C, $false)
+  # Confirm the turn with Z. The client's hint row now reads "Z/Enter"; both keys
+  # mean the same thing to the game, but Enter also opens the free-chat box and
+  # that box keeps keyboard focus, so every later key is typed into it. Enter is
+  # banned - see AGENTS.md. v2.24 used Enter here only because the older client
+  # drew "2/Enter konfirmasi" and Z did nothing on that screen.
+  [F17]::Key($h, 0x5A, 0x2C, $false)
   $turn++
   Start-Sleep -Milliseconds 750
 

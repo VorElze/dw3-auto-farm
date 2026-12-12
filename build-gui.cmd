@@ -13,6 +13,12 @@ if not exist "%CSC%" (
   echo csc.exe .NET Framework 4 tidak ditemukan.
   exit /b 1
 )
+REM Aturan tombol: Enter (0x0D) tidak boleh dikirim ke game (membuka free chat).
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\check-keys.ps1"
+if errorlevel 1 (
+  echo BUILD DIBATALKAN: masih ada tombol Enter di kode. Pakai Z.
+  exit /b 1
+)
 "%CSC%" /nologo /target:winexe /optimize+ /platform:anycpu ^
   /out:"%~dp0dw3-farm-gui.exe" ^
   /win32icon:"%~dp0dw3-farm.ico" ^

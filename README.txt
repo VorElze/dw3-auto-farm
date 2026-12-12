@@ -145,6 +145,15 @@ CARA PAKAI
       VBreath slot=3 dan HammerPunch slot=2, chat_lock=0, unknown_screens=0.
       Sandbox: normal VBreath x5, HammerPunch x2, basic x4, stall 0, shift 0;
       Fish sama; Silent refused 3 confirm 9 shift 2; Field W=8 Z=0.
+      v2.26: Enter dihapus dari semua aksi, konfirmasi giliran pakai Z. Klien
+      terbaru menulis hint "Z/Enter", dan v2.24 mengirim Enter. Di klien ini
+      Enter membuka kotak free chat; kotak itu memegang fokus keyboard dan
+      semua tombol bot sesudahnya masuk ke kotak, jadi giliran menggantung
+      (pola yang sama dengan bug v2.13). Sekarang konfirmasi serangan, dialog
+      status/bisu, "pakai" item, dan siklus tangga macet semuanya menekan Z
+      (VK 0x5A, scan 0x2C), dengan digit 2 sebagai rung kedua. Aturan ditulis
+      di AGENTS.md dan dijaga scripts/check-keys.ps1: build-gui.cmd membatalkan
+      build kalau masih ada 0x0D di kode.
       v2.25: bar HP akhirnya terbaca, jadi bot berhenti menyerang di HP 24%
       dan Power Charge benar-benar diminum. Uji "oranye" v2.22 (R>=200 dan
       B<=80) dipakai membuang bar EXP, tapi isi bar HP ternyata kuning

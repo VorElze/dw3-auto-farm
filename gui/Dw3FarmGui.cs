@@ -514,7 +514,7 @@ namespace Dw3FarmGui
       0x57, 0x41, 0x53, 0x44,        // W A S D
       0x58, 0x5A, 0x49, 0x20,        // X Z I Space
       0x25, 0x26, 0x27, 0x28,        // Left Up Right Down
-      0x0D, 0x1B };                  // Enter Esc
+      0x1B };                        // Esc (Enter is never posted - v2.26)
 
     void ReleaseKeys()
     {
@@ -1340,7 +1340,7 @@ namespace Dw3FarmGui
 
       TxtT(g, "DW3 AUTO FARM", fTag, Color.FromArgb(150, Muted), 22, 478, 1.2f);
       float fw = TrackWidth(g, "DW3 AUTO FARM", fTag, 1.2f);
-      TxtT(g, "GUI v2.25", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
+      TxtT(g, "GUI v2.26", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
 
       if (lastEvent.Length > 0)
       {
