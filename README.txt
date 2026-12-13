@@ -194,6 +194,11 @@ CARA PAKAI
       36->54, 25->44, 39->57, 52->70, 34->53, 53->71), 0 heal_noop,
       1 flee try=1, 0 stuck_*, 0 no_battle. Fixture Snow Mountain 5/5
       TURN=true, GuSlinger gs_final TURN=true, semua frame lapangan false.
+      Uji live Central Park 13:28-13:56 (farm-132816, GUI v2.31): 25
+      battle_start, 62 MENANG, 9/9 VBreath memotong DS, 35 basic setelah
+      DS 1%, 1 heal 52->70, 0 heal_noop, 0 stuck, 0 flee, HP terendah
+      52%. Command bar teal (goldOk=false, hint=335, hudRows=26) diterima
+      sebagai giliran; 45 frame hub hanya 2 TURN=true, keduanya battle.
       v2.28: tebing Shell Beach tidak lagi dipalsukan jadi battle. v2.27
       menuntut kerangka emas + plakat gelap, dan itu masih lolos: run GUI live
       farm-133155 pukul 13:32 berdiri dekat tebing dan mencatat 30 basic dengan
