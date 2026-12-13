@@ -47,17 +47,26 @@ Ditulis 13 Des 2026 15:55 sebelum device dimatikan. Lanjutkan dari sini.
    sehingga panel hasil terlewat dan bot masuk siklus Z lambat. 380 ref-px =
    368 di klien ini (tas terlebar 324, panel tersempit 432).
 
-## Verdict Central Park v2.33 (13 Des 17:02-17:34)
+## Verdict v2.33 (satu versi untuk ketiga map, GUI v2.33)
 
-| Run | Isi | Hasil |
-|---|---|---|
-| `farm-170155` (17:01:57-17:15:37) | tempur + jalur skill | 16 battle, 44 MENANG `win=536`, **9/9 VBreath** memotong DS, 1 HammerPunch, 19 basic, HP min 40%, 0 flee, 0 swap, 0 stuck, 0 no_battle |
-| `farm-171942` (17:19:44-17:33:30) | heal | 10 battle, 27 MENANG, **5/5 heal** (`36->60`, `44->65`, `48->72`, `52->78`, `36->60`), 0 `heal_nodlg`, 0 `heal_noop`, 0 `heal_fail`, HP min 36%, 0 flee/swap/stuck, tas **29 -> 24** = satu item per heal |
+| Map | Log | Bukti | Skor |
+|---|---|---|---|
+| GuSlinger 1F | `farm-182129` (18:22:08-18:35:29) | 18 battle, 49 MENANG (`win=536`/`2116`), 12/12 VBreath, 2 HammerPunch, 31 basic, **4/4 heal**, tas **123 -> 119**, HP min 45%, 0 heal_fail/nodlg/noop/flee/swap/stuck/no_battle | **9.8** |
+| Central Park | `farm-170155` + `farm-171942` (17:02-17:34) | 26 battle, 71 MENANG, 9/9 VBreath, **5/5 heal**, tas **29 -> 24**, HP min 36%, 0 flee/swap/stuck | **9.7** |
+| Snow Mountain | `farm-175633` (17:56:39-18:10:49) | 18 battle, 36 MENANG, 7/7 VBreath (DS pulih dari 0), 2 HammerPunch, 25 basic, **3/3 heal**, tas **24 -> 21**, HP min 45%, 0 noop/flee/swap/stuck, **2 heal_fail** "inventory did not open" (tanpa item terbuang) | **9.6** |
 
-Skor Central Park v2.33: heal **9.9** (5/5, akuntansi tas exact), stabilitas
-**9.8** (0 stuck/swap/no_battle), tempur **9.5** (VBreath 9/9 di run pertama;
-run kedua DS party 2% jadi turun ke basic), panel **10** (`win=536`/`408`).
-**Verdict 9.7/10** — di atas syarat 9.
+Catatan yang dipakai untuk skor:
+- `heal` dihitung sah kalau baris `heal` bertambah **satu** item di tas. Semua run
+  v2.33 cocok: 3/3, 5/5, 4/4.
+- Dua `heal_fail` Snow Mountain adalah **buka tas gagal** (`I` tidak membuka
+  tas), bukan item terbuang: tas hanya turun 3 untuk 3 heal sukses, dan
+  percobaan berikutnya berhasil. Ini satu-satunya alasan Snow Mountain 9.6.
+- **Angka di tas bisa cache basi**: tampil `90` padahal server `29` (17:00),
+  tampil `21` padahal server `123` (18:19). Nilai segar muncul sesudah satu
+  item dipakai / sesudah tas dibuka-tutup lagi. Akuntansi item di tabel di atas
+  memakai pasangan frame yang diambil dengan cara identik + jumlah baris `heal`.
+- Run GuSlinger mulai dari DS 27% dan tetap 12/12 VBreath; run Central Park
+  kedua mulai DS 2% sehingga turun ke basic (21 baris, tidak menumpuk).
 
 ## Bukti yang sudah ada
 
@@ -75,7 +84,9 @@ client sync ke server dan menampilkan `29`. Selisih 110 (14:26) → 29 (17:00)
 tetap nyata, tapi hitungan per-jam harus dari angka segar (ambil baseline
 sesudah satu item dipakai atau buka/tutup tas dua kali).
 
-Verdict per map saat ini: GuSlinger **9.8** (v2.31), Central Park **9.7**
+Verdict per map saat ini (semua **v2.33**): GuSlinger **9.8**, Central Park
+**9.7**, Snow Mountain **9.6**. Baris lama di bawah adalah riwayat build
+sebelumnya.
 (v2.31), Snow Mountain **9.7** (v2.32). Central Park dengan v2.33 **belum ada
 angka**.
 

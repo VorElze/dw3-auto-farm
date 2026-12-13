@@ -234,6 +234,20 @@ CARA PAKAI
       HP terendah 36%, dengan tas 29 -> 24 = tepat satu item per heal.
       VBreath 0 di run kedua bukan regresi: DS party itu 2% sepanjang soak,
       jadi tangga turun ke basic (21 baris, tidak menumpuk).
+      Bukti v2.33 di dua map lain (GUI v2.33): Snow Mountain farm-175633
+      (17:56:39-18:10:49) 18 battle_start, 36 MENANG, 7/7 VBreath memotong DS
+      (DS pulih dari 0%), 2 HammerPunch, 25 basic, 3/3 heal (47->72, 53->78,
+      45->70) dengan tas 24 -> 21, HP terendah 45%, 0 heal_noop/flee/swap/
+      stuck/no_battle, 2 heal_fail "inventory did not open" yang tidak
+      membuang item dan pulih pada percobaan berikutnya. GuSlinger 1F
+      farm-182129 (18:22:08-18:35:29) 18 battle_start, 49 MENANG (win=536 /
+      2116), 12/12 VBreath, 2 HammerPunch, 31 basic, 4/4 heal dengan tas
+      123 -> 119, HP terendah 45%, 0 heal_fail/heal_nodlg/heal_noop/flee/
+      swap/stuck/no_battle. Verdict v2.33: GuSlinger 9.8, Central Park 9.7,
+      Snow Mountain 9.6 (dua buka tas gagal). Catatan angka tas: nilai di tas
+      bisa cache basi - pernah tampil 90 padahal server 29, dan 21 padahal
+      server 123 - jadi akuntansi item hanya sah kalau frame sebelum/sesudah
+      diambil dengan cara yang sama dan dicocokkan dengan jumlah baris heal.
       v2.32: party tidak lagi mati diam-diam di Snow Mountain. Soak v2.31
       14:02-14:26 (farm-140202) mencatat 2 digimon hilang tanpa jejak:
       14:21:14 "heal 19->97" sebenarnya swap setelah mati, dan 14:23:44
