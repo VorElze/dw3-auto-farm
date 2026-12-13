@@ -6,8 +6,9 @@ Ditulis 13 Des 2026 15:55 sebelum device dimatikan. Lanjutkan dari sini.
 
 - **v2.32** sudah rilis (tag `v2.32`, commit `d95e416`, GitHub Release dengan
   `dw3-farm-gui.exe` + `dw3-auto-farm-v2.32.zip`). Jangan diubah.
-- **v2.33** sudah dikerjakan dan di-build, **belum di-tag / belum di-release**
-  karena soak Central Park belum selesai.
+- **v2.33** sudah **dirilis**: tag `v2.33`, commit `1a10c0a`, GitHub Release
+  (asset `dw3-farm-gui.exe` + `dw3-auto-farm-v2.33.zip`), soak Central Park
+  9.7/10.
 
 ## Isi v2.33 (semua di `dw3-farm.ps1`, GUI `gui/Dw3FarmGui.cs`)
 
