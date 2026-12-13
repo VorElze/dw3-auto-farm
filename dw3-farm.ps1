@@ -179,7 +179,19 @@ $ErrorActionPreference = "Stop"
 # confirm" (216-313 px) - tetapi HANYA dengan HUD musuh >=20 baris. Gerbang itu
 # wajib: frame lapangan mengukur hint 121-645 px dengan 0-5 baris HUD musuh, dan
 # draf tanpa gerbang menyerang peta 3 menit (battle_start e=4, DS tidak turun).
-$BotVersion = "2.30"
+# v2.31 = flee yang GAGAL tidak lagi dianggap final. GuSlinger live 10:06:00
+# menampilkan "Seraphimon gagal kabur!" pada hp=13; flag $fledThisBattle dulu
+# menahan semua percobaan berikutnya, jadi bot menyerang di hp=2 sampai digimon
+# mati (10:06:09 hp 2 -> 97 = swap, Bearmon 0/4212 di panel MENANG). Sekarang
+# flag di-arm ulang tiap turn selama HP masih < 30% (cooldown 3 s, maks 4 kali).
+# Panel MENANG di map ini juga terukur win=433 dengan invPct=44, jadi gerbang
+# "invPct < 15" memblokir jalur cepat (0 baris MENANG di GuSlinger/Central Park).
+# Ambang win sekarang diskalakan (450 * sx^2), di atas tas (213 -> 324) dan di
+# bawah panel hasil (433..524). Dua wedge ikut ditutup: rung 60 s menekan Left
+# lalu Z (skill yang tersangkut di target-mode tidak pernah kembali ke "Serang"
+# karena X hanya membatalkan prompt), dan heal membaca HP sekali lagi sebelum
+# membuka tas supaya potion tidak terbuang di frame transisi (heal_noop 41->41).
+$BotVersion = "2.31"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -889,6 +901,13 @@ $probeWait = 3
 # slot that actually worked. Empty until then.
 $slotCost = @{}
 $fledThisBattle = $false
+# A flee can fail ("... gagal kabur!" banner) and the fight continues. The flag
+# used to be final, so the bot attacked at 2% HP until the digimon died
+# (GuSlinger live 13 Dec 10:06: hp 13 -> 2 -> swap, Bearmon 0/4212). Remember
+# when the attempt was made and how many were spent, so the flee can be retried
+# on the next turn with a short cooldown instead of spamming it.
+$fleeAt = Get-Date
+$fleeTries = 0
 # A soft-locked battle keeps drawing the command bar while nothing advances: the
 # partner never takes its turn, so our HP, our DS and the slot span stay frozen.
 # $turnAt starts the clock and $stuckStage records which recovery already ran.
@@ -1192,7 +1211,7 @@ while ((Get-Date) -lt $deadline) {
   if ($menu -gt 0 -and $invPct -ge 15) {
     [void](CloseBag)
     $menuTries = 0; $menuMiss = 0
-    "$ts,menu_close,$hp,$ds,-,bag read as MENU run=$menu invPct=$invPct -> close" | Add-Content $LogPath
+    "$ts,menu_close,$hp,$ds,-,bag read as MENU run=$menu invPct=$invPct win=$win -> close" | Add-Content $LogPath
     "$ts BAG read as MENU (run=$menu, invPct=$invPct) - closing"
     Start-Sleep -Milliseconds 250
     continue
@@ -1328,8 +1347,15 @@ while ((Get-Date) -lt $deadline) {
     # unreadable HP bar keeps the fast path for the panel and drops the noise.
     # The bag also hides the HUD and puts white text ("USE ON WHOM?") in that
     # box, and it measured 245 there in farm-183137 - below the 534 of a result
-    # page, which is why invPct keeps it out: Z on the bag spends an item.
-    if ($win -ge 200 -and $hp -lt 0 -and $invPct -lt 15) {
+    # page. v2.29 tried to keep the bag out with invPct, but that guard was
+    # measured on the wrong map: at the GuSlinger/Central Park client (1103x724)
+    # the bag reads inv=41 and the result page inv=44, so "invPct < 15" blocked
+    # every MENANG (0 rows in farm-100013/farm-100404/farm-094349) and never
+    # separated the bag at all. WinTitle does separate them on the same frames:
+    # bag 213, result page 433 (Snow Mountain 524). The threshold is scaled by
+    # sx^2 because it is a pixel count over a two-dimensional box: 450 ref-px
+    # lands at 324 here, 111 above the bag and 109 below the page.
+    if ($win -ge [int](450 * $sx * $sx) -and $hp -lt 0) {
       [F17]::Key($h, 0x5A, 0x2C, $false)
       "$ts,panel_advance,$hp,$ds,-,MENANG win=$win" | Add-Content $LogPath
       # The result panel is the end of the fight, not a frame inside it. Clear
@@ -1379,6 +1405,17 @@ while ((Get-Date) -lt $deadline) {
     if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }
     $sinceHeal = ((Get-Date) - $lastHeal).TotalSeconds
     if ($hp -ge 0 -and $hp -lt $HealBelow -and $sinceHeal -gt 20) {
+      # The read that triggered this may be one frame old: a death swap or a
+      # panel transition can raise the party's HP between the read and the bag
+      # opening, and the potion is then spent on a full digimon (Central Park
+      # live 09:44:54, heal_noop 41 -> 41, one Super Charge wasted). Spend
+      # nothing unless a fresh capture still reads below the line.
+      $c0 = Cap $h
+      if ($null -ne $c0) {
+        $hp0 = ([F17]::HpDs($c0))[0]; $c0.Dispose()
+        if ($hp0 -lt 0 -or $hp0 -ge $HealBelow) { continue }
+        $hp = $hp0
+      }
       $before = $hp
       [F17]::Key($h, 0x49, 0x17, $false)
       Start-Sleep -Milliseconds 800
@@ -1594,6 +1631,7 @@ while ((Get-Date) -lt $deadline) {
     $inBattle = $true
     $lastBattleAt = Get-Date
     $fledThisBattle = $false
+    $fleeTries = 0
     $turnAt = Get-Date; $stuckStage = 0; $turnKey = ""
     # A new fight starts at the top of the ladder: strongest skill first, and the
     # learned costs are dropped because the bar is a percentage of whichever
@@ -1662,7 +1700,7 @@ while ((Get-Date) -lt $deadline) {
   # gets the digit 2 and a second Z, a parked cursor gets Left, a bag or menu gets
   # X and I. (Enter is not part of any rung: it opens the free chat - v2.26.)
   # Rung numbers are the frozen seconds / 20, so 20 -> flush, 40 -> Kabur,
-  # 60 -> skip (the Kabur rung leaves $stuckStage at 3), 80 -> panel.
+  # 60 -> Left + Z (a skill stuck in target mode), 80 -> panel, 180 -> cycle.
   $rung = [int][Math]::Floor($frozen / 20)
   if ($frozen -ge 20 -and $rung -gt $stuckStage) {
     if ($rung -eq 1) {
@@ -1691,8 +1729,10 @@ while ((Get-Date) -lt $deadline) {
       # fell through the ladder to the basic attack. A destructive command found
       # by counting menu slots is not worth the soft-lock it was meant to clear,
       # so 40 s frozen goes straight to Kabur: a stuck battle earns nothing and
-      # holds the whole run.
-      $stuckStage = 3
+      # holds the whole run. The stage stops at 2 (not 3) so the 60 s rung can
+      # still run: a Kabur attempt that lands on a skill sub-menu leaves the
+      # same wedge and needs the Left rung.
+      $stuckStage = 2
       [F17]::Key($h, 0x58, 0x2D, $false)
       Start-Sleep -Milliseconds 260
       for ($i = 0; $i -lt 6; $i++) {
@@ -1704,6 +1744,24 @@ while ((Get-Date) -lt $deadline) {
       Confirm $h 3
       "$ts,stuck_kabur,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
       "$ts STUCK ${frozen}s frozen -> Kabur"
+      continue
+    }
+    if ($rung -eq 3) {
+      # A skill stuck in target-selection mode survived every other rung: the
+      # command bar keeps "Battle Tomahawk 71 DS" highlighted while DS is empty,
+      # X only cancels the target prompt and the next Z opens it again, so the
+      # cursor never returns to Serang. GuSlinger live 10:18:51..10:21:40 logged
+      # 43 basic rows at hp=18 ds=1 e=0 and flush/kabur/panel all failed; one
+      # Left moved the cursor to "Serang" and Z landed 3605 damage on that same
+      # frame. Left is safe on the main bar: it only moves the highlight, and Z
+      # then confirms whatever is under it (Serang or Kabur, both harmless here).
+      $stuckStage = 3
+      [F17]::Key($h, 0x25, 0x4B, $true)
+      Start-Sleep -Milliseconds 300
+      [F17]::Key($h, 0x5A, 0x2C, $false)
+      "$ts,stuck_left,$hp,$ds,$r,no change for $frozen s -> Left + Z" | Add-Content $LogPath
+      "$ts STUCK ${frozen}s frozen -> Left (Serang) + Z"
+      Start-Sleep -Milliseconds 900
       continue
     }
     if ($rung -eq 4) {
@@ -1759,8 +1817,21 @@ while ((Get-Date) -lt $deadline) {
   # and swaps in the next digimon, so fleeing is always the cheaper outcome.
   # From slot 1 exactly six Right presses reach Kabur (slot 7); the wrap can
   # only land on slot 6 (Item), and the next turn's X recovers from that.
+  #
+  # A failed flee does not end the battle: the client shows "gagal kabur!" and
+  # the next turn still offers the command bar (GuSlinger live 10:06:00, banner
+  # "Seraphimon gagal kabur!", hp 13 -> 2 -> swap). The flag was final, so the
+  # bot attacked at 2% HP until the digimon died. Re-arm it while HP is still
+  # critical, with a 3 s cooldown and a 4-attempt budget so a wedged frame
+  # cannot spin on the flee rung.
+  if ($fledThisBattle -and $hp -ge 0 -and $hp -lt $FleeBelow -and
+      $fleeTries -lt 4 -and ((Get-Date) - $fleeAt).TotalSeconds -ge 3) {
+    $fledThisBattle = $false
+  }
   if ($hp -ge 0 -and $hp -lt $FleeBelow -and $hpLowRuns -ge 2 -and -not $fledThisBattle) {
     $fledThisBattle = $true
+    $fleeAt = Get-Date
+    $fleeTries++
     [F17]::Key($h, 0x58, 0x2D, $false)
     Start-Sleep -Milliseconds 260
     for ($i = 0; $i -lt 6; $i++) {
@@ -1773,8 +1844,8 @@ while ((Get-Date) -lt $deadline) {
     $c = Cap $h
     if ($null -ne $c) { $p = [F17]::Plate($c); $c.Dispose()
       if ($p[1] -gt 0) { [F17]::Key($h, 0x5A, 0x2C, $false); Start-Sleep -Milliseconds 900 } }
-    "$ts,flee,$hp,$ds,-,hp below $FleeBelow" | Add-Content $LogPath
-    "$ts FLEE hp=$hp% (below $FleeBelow%)"
+    "$ts,flee,$hp,$ds,-,hp below $FleeBelow try=$fleeTries" | Add-Content $LogPath
+    "$ts FLEE hp=$hp% (below $FleeBelow%, try $fleeTries)"
     continue
   }
   # One low read may be a hit flash (live 08:03:48: hp=12 on a party at 82%);

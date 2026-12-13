@@ -173,6 +173,27 @@ CARA PAKAI
       Bukti live 13 Des 08:44-08:51 (farm-084447, GUI v2.30): 5 battle,
       4 V-Breath memotong DS 97->73->51->27, 5 MENANG, 1 heal 44%->97%,
       0 heal_fail, 0 no_battle; frame lapangan TURN=false.
+      v2.31: flee yang GAGAL tidak lagi final, MENANG dikenali di GuSlinger/
+      Central Park, dan skill yang tersangkut di target-mode dilepas. Live
+      10:06:00 layar menampilkan "Seraphimon gagal kabur!" pada hp=13; flag
+      $fledThisBattle dulu menahan semua percobaan berikutnya, jadi bot
+      menyerang di hp=2 sampai digimon mati (10:06:09 hp 2->97 = swap,
+      Bearmon 0/4212 di panel MENANG). Sekarang flag di-arm ulang tiap turn
+      selama HP <30% (cooldown 3 s, maks 4 percobaan, log try=N). Live
+      10:18:51..10:21:40 giliran menampilkan "Battle Tomahawk 71 DS" dengan
+      DS 0% dan status Bisu: 43 basic dengan hp=18 ds=1 e=0, lalu flush/
+      kabur/panel/cycle semua gagal karena X hanya membatalkan prompt target
+      dan Z membukanya lagi. Rung 60 s sekarang menekan Left + Z; diuji
+      manual: satu Left memindah cursor ke "Serang" dan Z mendaratkan 3605
+      damage. Panel hasil terukur win=433 invPct=44, tas win=213 invPct=41,
+      jadi gerbang lama "invPct < 15" memblokir MENANG dan tidak memisahkan
+      tas; ambang baru win >= 450*sx^2 (323 di 1103; Snow Mountain 524).
+      Heal membaca HP sekali lagi sebelum buka tas (heal_noop 41->41 di
+      Central Park). Bukti live v2.31 (farm-102645 + farm-103030, 10:26:45-
+      10:37:34): 8 battle_start, 13 MENANG (win 408..2205), 6 heal (17->36,
+      36->54, 25->44, 39->57, 52->70, 34->53, 53->71), 0 heal_noop,
+      1 flee try=1, 0 stuck_*, 0 no_battle. Fixture Snow Mountain 5/5
+      TURN=true, GuSlinger gs_final TURN=true, semua frame lapangan false.
       v2.28: tebing Shell Beach tidak lagi dipalsukan jadi battle. v2.27
       menuntut kerangka emas + plakat gelap, dan itu masih lolos: run GUI live
       farm-133155 pukul 13:32 berdiri dekat tebing dan mencatat 30 basic dengan
