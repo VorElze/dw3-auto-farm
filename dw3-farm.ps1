@@ -191,7 +191,17 @@ $ErrorActionPreference = "Stop"
 # lalu Z (skill yang tersangkut di target-mode tidak pernah kembali ke "Serang"
 # karena X hanya membatalkan prompt), dan heal membaca HP sekali lagi sebelum
 # membuka tas supaya potion tidak terbuang di frame transisi (heal_noop 41->41).
-$BotVersion = "2.31"
+# v2.32 = party tidak lagi mati diam-diam di Snow Mountain. Live 14:02-14:25
+# mencatat dua digimon hilang (19 -> 97 pada 14:21:31, 16 -> 97 pada 14:24:28)
+# padahal 16% sudah terbaca sejak 14:23:44: flee menuntut $hpLowRuns -ge 2, jadi
+# dua giliran dihabiskan untuk menunggu bacaan kedua dan digimon mati sebelum
+# Kabur. Sekarang HP di bawah 20% langsung Kabur pada bacaan pertama (bacaan
+# tunggal masih ditolak di 20-30% supaya bar yang berkedip tidak membuang
+# giliran). Heal juga berhenti mengklaim sukses: lompatan HP 40 poin tanpa heal
+# dicatat sebagai `swap`, dan satu heal_noop mematikan heal untuk sisa run
+# (14:23:44 membakar dua Super Charge - tas masih 110 - untuk lead 16% yang
+# tetap 16%, lalu mati).
+$BotVersion = "2.32"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -867,7 +877,7 @@ $di = 0
 # -Seconds 0 (or negative) means "run until the window is closed or Ctrl+C".
 $deadline = if ($Seconds -le 0) { [DateTime]::MaxValue } else { (Get-Date).AddSeconds($Seconds) }
 $basics=0; $skillFired=0; $skillNotfound=0; $walks=0
-$heals=0; $healFails=0; $minHp=100; $unknown=0
+$heals=0; $healFails=0; $healOff=$false; $minHp=100; $unknown=0
 $unkStep=0
 $turn = 0
 # Skill ladder, strongest slot first. MinDs is a floor, not a cost table: a slot
@@ -918,6 +928,8 @@ $menuMiss = 0
 $confirmTries = 0
 $dialogTries = 0
 $turnKey = ""
+$keyCand = ""
+$keyCandRun = 0
 $lastHeal = (Get-Date).AddSeconds(-60)
 $logged = $false
 $darkFrames = 0
@@ -930,6 +942,13 @@ $capAltSeen = $false
 $cbGood = 0
 $chatRuns = 0
 $hpLowRuns = 0
+# Ring of the last readable HP values. The bar on this client alternates between
+# two boxes on consecutive frames (24, 97, 24, 97 ...), so a "two reads in a row"
+# rule never sees two lows and the flee rung never fires; counting lows inside a
+# six-frame window survives that flip without letting a one-frame glitch flee.
+# The same ring is what makes a death swap visible (four reads above the low
+# range after a window inside it), instead of logging the jump as a heal.
+$hpWin = New-Object System.Collections.ArrayList
 $inBattle = $false
 # Time of the last battle_start. A field with encounters answers a jittering
 # character within seconds; a safe zone never does, and the bot can stand in one
@@ -1097,6 +1116,24 @@ while ((Get-Date) -lt $deadline) {
   $plaque = [F17]::BarPlaque($img)
   $r = $pl[1]
   $hp = $hd[0]; $ds = $hd[1]
+  # A death swap replaces the lead and the bar jumps to the next digimon's pool,
+  # which is what Snow Mountain live logged as "heal 19 -> 97" and later missed
+  # entirely (14:24:28, 16 -> 97). A plain value comparison cannot see it on this
+  # client, whose party bar flips between two boxes every frame (24, 97, 24, 97
+  # for two minutes at 14:31). So the whole read window has to leave the low
+  # range: four consecutive reads with a minimum above 40, after a window whose
+  # minimum was below 40.
+  if ($hp -ge 0) {
+    $winMin = if ($hpWin.Count -gt 0) { ($hpWin | Measure-Object -Minimum).Minimum } else { $hp }
+    $hpWin.Add($hp) | Out-Null
+    if ($hpWin.Count -gt 6) { $hpWin.RemoveAt(0) }
+    if ($winMin -ge 0 -and $winMin -lt 40 -and $hpWin.Count -ge 4 -and
+        ($hpWin | Where-Object { $_ -ge 0 -and $_ -lt 40 }).Count -eq 0) {
+      "$ts,swap,$winMin,$ds,-,lead replaced hp jumped to $hp" | Add-Content $LogPath
+      "$ts SWAP lead changed: $winMin% -> $hp%"
+      $hpWin.Clear()
+    }
+  }
   # A bar with almost no fill cannot be measured: at 2/1064 DS the fill is two
   # pixels wide and the detector (which needs >=2 px inside a >=50 px frame)
   # returns -1. Empty DS is therefore not an error - and leaving it as -1 made
@@ -1255,17 +1292,31 @@ while ((Get-Date) -lt $deadline) {
   # between 19:26 and 19:35 (246 panel_advance rows, hp=11 ds=5 unchanged) on
   # one screen whose hint row read "Panah pilih 2/Enter konfirmasi": the panel
   # cycle has no escalation of its own, so it pressed X/Z/X/I forever.
+  # A new key has to hold for a second read before it starts the clock. This
+  # client alternates the party bar between two boxes on consecutive frames
+  # (Snow Mountain live 14:31..14:42: hp read 24 and 97 on the same screen for
+  # two minutes), so every frame looked like progress, the clock never reached
+  # 20 s, and the ladder never ran: 73 basics at ds=1 with the enemy HP stuck on
+  # 561 and no damage dealt. Requiring two identical reads costs ~1.6 s of clock
+  # and makes a one-frame flip invisible.
   $key = "$hp|$ds|$eHp"
   if ($key -ne $turnKey) {
-    $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0; $dialogTries = 0
+    if ($key -eq $keyCand) { $keyCandRun++ } else { $keyCand = $key; $keyCandRun = 1 }
+    if ($keyCandRun -ge 2) {
+      $turnKey = $key; $turnAt = Get-Date; $stuckStage = 0; $confirmTries = 0; $dialogTries = 0
+      $keyCandRun = 1
+    }
+  } else {
+    $keyCand = $key; $keyCandRun = 1
   }
   $frozen = [int]((Get-Date) - $turnAt).TotalSeconds
   # HP is only readable while the party HUD is drawn; a hit flash or the result
   # panel hides it for a frame and the bar reads a few stray pixels. Live
   # 08:03:48 that produced hp=12 on a party sitting at 82% and the bot pressed
   # Kabur, then attacked again at hp=6 - two turns spent on a bar that was never
-  # low. Two reads in a row are required before leaving a fight.
-  if ($hp -ge 0 -and $hp -lt $FleeBelow) { $hpLowRuns++ } else { $hpLowRuns = 0 }
+  # low. Two low reads are required before leaving a fight, counted inside a
+  # six-frame window because this client flips the bar between two boxes.
+  $hpLowRuns = @($hpWin | Where-Object { $_ -ge 0 -and $_ -lt $FleeBelow }).Count
   # A wedged turn is not a panel. The command-bar frame on a dark panel
   # ($barFrame) exists only while the bar is up, so an open fight whose screen
   # stopped changing gets the ladder below instead of the blind X/Z/X/I cycle.
@@ -1404,7 +1455,7 @@ while ((Get-Date) -lt $deadline) {
     }
     if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }
     $sinceHeal = ((Get-Date) - $lastHeal).TotalSeconds
-    if ($hp -ge 0 -and $hp -lt $HealBelow -and $sinceHeal -gt 20) {
+    if ($hp -ge 0 -and $hp -lt $HealBelow -and $sinceHeal -gt 20 -and -not $healOff) {
       # The read that triggered this may be one frame old: a death swap or a
       # panel transition can raise the party's HP between the read and the bag
       # opening, and the potion is then spent on a full digimon (Central Park
@@ -1462,12 +1513,23 @@ while ((Get-Date) -lt $deadline) {
       }
       if ($end -gt $before) {
         $heals++
+        # The ring must forget the low reads: a full bar after a heal looks
+        # exactly like a fresh lead, and the swap detector would report the
+        # potion as a death.
+        $hpWin.Clear()
         "$ts,heal,$before,$ds,-,hp_end=$end" | Add-Content $LogPath
         "$ts HEAL $before% -> $end%"
       } else {
         $healFails++
-        "$ts,heal_noop,$before,$ds,-,hp_end=$end" | Add-Content $LogPath
-        "$ts HEAL-NOOP $before% -> $end%"
+        # Two items spent and the bar did not move: the bag's first slot is no
+        # longer an HP potion for this party, or the "PAKAI KE SIAPA?" list
+        # targets a full partner. Snow Mountain live 14:23:44 burned two Super
+        # Charge (110 left in the bag) on a 16% lead that then died. Stop trying
+        # for the rest of the run instead of spending an item per field pass;
+        # fleeing is the cheaper recovery and it does not touch the bag.
+        $healOff = $true
+        "$ts,heal_noop,$before,$ds,-,hp_end=$end heal off" | Add-Content $LogPath
+        "$ts HEAL-NOOP $before% -> $end% (heal disabled for this run)"
       }
       $lastHeal = Get-Date; continue
     }
@@ -1632,6 +1694,7 @@ while ((Get-Date) -lt $deadline) {
     $lastBattleAt = Get-Date
     $fledThisBattle = $false
     $fleeTries = 0
+    $hpWin.Clear()
     $turnAt = Get-Date; $stuckStage = 0; $turnKey = ""
     # A new fight starts at the top of the ladder: strongest skill first, and the
     # learned costs are dropped because the bar is a percentage of whichever
@@ -1828,7 +1891,13 @@ while ((Get-Date) -lt $deadline) {
       $fleeTries -lt 4 -and ((Get-Date) - $fleeAt).TotalSeconds -ge 3) {
     $fledThisBattle = $false
   }
-  if ($hp -ge 0 -and $hp -lt $FleeBelow -and $hpLowRuns -ge 2 -and -not $fledThisBattle) {
+  # A second read is normally required so a one-frame bar glitch cannot spend a
+  # turn on flee (live 08:03:48, hp=12 on a party at 82%). Below 20% that wait is
+  # what kills: Snow Mountain live 14:23:44 read a 16% lead, the next battle
+  # started at 14:24:28 and the lead was gone (16 -> 97 swap). So the first
+  # critical read is enough there.
+  $hpCritical = ($hp -ge 0 -and $hp -lt 20)
+  if ($hp -ge 0 -and $hp -lt $FleeBelow -and ($hpLowRuns -ge 2 -or $hpCritical) -and -not $fledThisBattle) {
     $fledThisBattle = $true
     $fleeAt = Get-Date
     $fleeTries++

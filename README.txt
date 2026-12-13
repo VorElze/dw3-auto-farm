@@ -199,6 +199,24 @@ CARA PAKAI
       DS 1%, 1 heal 52->70, 0 heal_noop, 0 stuck, 0 flee, HP terendah
       52%. Command bar teal (goldOk=false, hint=335, hudRows=26) diterima
       sebagai giliran; 45 frame hub hanya 2 TURN=true, keduanya battle.
+      v2.32: party tidak lagi mati diam-diam di Snow Mountain. Soak v2.31
+      14:02-14:26 (farm-140202) mencatat 2 digimon hilang tanpa jejak:
+      14:21:14 "heal 19->97" sebenarnya swap setelah mati, dan 14:23:44
+      heal_noop 16->16 membakar dua Super Charge (tas masih 110) untuk lead
+      16% yang tetap 16% lalu mati di 14:24:28 (16->97). Kabur tidak pernah
+      terpicu karena hpLowRuns >=2 menuntut bacaan kedua. Sekarang: HP <20%
+      langsung Kabur pada bacaan pertama (20-30% tetap dua bacaan), satu
+      heal_noop mematikan heal untuk sisa run, dan kematian dicatat sebagai
+      swap (jendela 6 bacaan keluar dari rentang rendah), bukan heal. Akar
+      kedua: bar party klien ini bergantian dua kotak tiap frame (24, 97,
+      24, 97 selama dua menit), jadi turnKey berubah tiap frame, jam beku
+      tak pernah 20 detik, dan tangga unstick tak pernah jalan - run
+      14:29-14:42 berakhir 73 basic di ds=1 dengan e=561 tidak bergerak dan
+      0 baris stuck_*. Kunci jam sekarang butuh dua bacaan identik sebelum
+      reset (keyCand/keyCandRun). Bukti live v2.32 (farm-144922, 14:49:39-
+      15:02:13, GUI v2.32): 21 battle_start, 37 MENANG, 12/12 VBreath
+      memotong DS, 2 HammerPunch, 17 basic, HP terendah 43%, 0 swap,
+      0 stuck_*, 0 heal_noop, 0 no_battle, 0 basic di ds=1.
       v2.28: tebing Shell Beach tidak lagi dipalsukan jadi battle. v2.27
       menuntut kerangka emas + plakat gelap, dan itu masih lolos: run GUI live
       farm-133155 pukul 13:32 berdiri dekat tebing dan mencatat 30 basic dengan
