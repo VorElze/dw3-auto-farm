@@ -173,7 +173,13 @@ $ErrorActionPreference = "Stop"
 # gelap). Giliran sekarang juga wajib membawa HUD musuh (EnemyHud: baris dengan
 # run panel maroon 42,8,16 sepanjang 70+ px; lapangan 0-1 baris, battle asli
 # 5-69 baris, terukur live 12 Des 2026 di 1121x691).
-$BotVersion = "2.29"
+# v2.30 = battle Snow Mountain ber-command bar biru ("Run") tidak lagi dilewatkan.
+# Bingkai emas terbaca 24/2 (goldOk false, plaque 21) walau HUD musuh 41-46 baris,
+# jadi giliran sekarang juga diterima lewat baris hint "Arrows choose 2/Enter
+# confirm" (216-313 px) - tetapi HANYA dengan HUD musuh >=20 baris. Gerbang itu
+# wajib: frame lapangan mengukur hint 121-645 px dengan 0-5 baris HUD musuh, dan
+# draf tanpa gerbang menyerang peta 3 menit (battle_start e=4, DS tidak turun).
+$BotVersion = "2.30"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -1152,6 +1158,16 @@ while ((Get-Date) -lt $deadline) {
   # confirm inside a live fight is already covered by "inBattle and plate 1..3":
   # that dialog collapses the action label and does not need the hint row.
   #
+  # The command bar is not always gold either: Snow Mountain live 13 Dec 08:31
+  # drew the six-icon bar with a blue "Run" row and measured gold=24, line=2,
+  # goldOk=false, plaque=21 while a Yukidarumon fight waited for input
+  # (probe_live2, state_final). The hint row is the other proof there: 216..313
+  # in real turns. It is trusted only with a strong enemy HUD (>=20 rows),
+  # because field frames also read hint 121..645 with eHud 0..5 (Shell Beach
+  # 344, closed result panel 645, pair_a 121/1); a draft without that gate
+  # fake-fought the map for three minutes (live 08:38-08:41, battle_start at
+  # e=4 with DS never moving). Real snow battles measured 41..46 rows.
+  #
   # The gold frame plus a dark plaque is still not enough on Shell Beach: the
   # live v2.27 GUI run (farm-133155, 13:32:12..13:33:00) stood on the field near
   # the cliff and logged 30 basics at e=14, gold=115, plaque>=22 - the cliff
@@ -1160,6 +1176,7 @@ while ((Get-Date) -lt $deadline) {
   # field 0 rows, real battle 5..17 rows measured live).
   $turnReady = ($bar -ge (400 * $sx * $sx)) -and ($eHud -ge 2) -and
     ($barFrame -or ($goldOk -and $tanL -ge [int](300 * $sx * $sx)) -or
+      ($hint -ge 120 -and $hint -le 900 -and $eHud -ge 20) -or
       ($inBattle -and $r -ge 1 -and $r -le 3))
 
   # The bag wears the MENU panel's clothes: its selected item is the same flat

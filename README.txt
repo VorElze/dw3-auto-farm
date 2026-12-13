@@ -161,6 +161,18 @@ CARA PAKAI
       jadi Z tidak membuang item, dan $menuTries baru direset setelah 8 frame
       bersih berturut-turut (dulu satu frame bergantian membuat try selalu 1
       sehingga rung Z di detik ke-6 tidak pernah ditembak).
+      v2.30: battle di medan bersalju dikenali. Run live farm-082106 berhenti
+      di layar battle Snow Mountain yang menunggu tombol: command bar biru
+      dengan baris "Run", gold=24 line=2 goldOk=false plaque=21, padahal HUD
+      musuh 41-46 baris dan hint "Arrows choose 2/Enter confirm". v2.28/v2.29
+      hanya percaya kerangka emas, jadi 5 menit panel_advance, satu heal_fail,
+      dan no_battle 241 detik. Sekarang giliran dibuktikan kerangka emas ATAU
+      hint 120-900 px HANYA kalau HUD musuh >=20 baris (giliran asli 216-313
+      px; frame lapangan juga sempat mengukur hint 121-645 dengan HUD musuh
+      0-5 baris, dan draf tanpa gerbang itu menyerang peta selama 3 menit).
+      Bukti live 13 Des 08:44-08:51 (farm-084447, GUI v2.30): 5 battle,
+      4 V-Breath memotong DS 97->73->51->27, 5 MENANG, 1 heal 44%->97%,
+      0 heal_fail, 0 no_battle; frame lapangan TURN=false.
       v2.28: tebing Shell Beach tidak lagi dipalsukan jadi battle. v2.27
       menuntut kerangka emas + plakat gelap, dan itu masih lolos: run GUI live
       farm-133155 pukul 13:32 berdiri dekat tebing dan mencatat 30 basic dengan

@@ -52,6 +52,16 @@ musuh di HUD kanan atas) yang dipakai sebagai sinyal giliran benar-benar
 mendarat; live 3 musuh terbaca `1548 -> 1032 -> 516 -> 0`. Jangan hapus dari
 `$key` jam beku tanpa menggantinya dengan sinyal progres lain.
 
+**Baris hint boleh jadi bukti giliran, tapi hanya dengan HUD musuh yang kuat.**
+Battle Snow Mountain menggambar command bar **biru** dengan baris `Run`, bukan
+bingkai emas: live 13 Des `gold=24 line=2 goldOk=false plaque=21`, sementara
+`EnemyHud=41..46` dan hint `Arrows choose 2/Enter confirm` = 216..313 px.
+Baris hint saja tidak cukup - frame lapangan membaca 121..645 px dengan
+`EnemyHud` 0..5 baris, dan draf tanpa gerbang mencatat `battle_start` berulang
+`e=4` dengan DS yang tidak pernah turun. Karena itu klausa hint wajib
+`$eHud -ge 20`; jangan menurunkannya tanpa uji live di lapangan **dan** di
+battle bersalju.
+
 ## Rilis (WAJIB)
 
 1. **Naikkan versi sebelum rilis.** Versi tinggal di dua tempat dan harus sama:
