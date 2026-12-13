@@ -201,7 +201,19 @@ $ErrorActionPreference = "Stop"
 # dicatat sebagai `swap`, dan satu heal_noop mematikan heal untuk sisa run
 # (14:23:44 membakar dua Super Charge - tas masih 110 - untuk lead 16% yang
 # tetap 16%, lalu mati).
-$BotVersion = "2.32"
+# v2.33 = satu frame salah baca tidak lagi memutuskan apa pun. Di Central Park
+# 15:29:29 bar dibaca hp=41 padahal HUD mencetak "HP 3064/3292" (93%), dan
+# glitch sekelas itu membeli potion di party penuh (baris heal 50 -> 76, 51 ->
+# 76) sekaligus memalsukan kematian sebagai `swap` (window 6 bacaan cukup satu
+# nilai rendah). Sekarang heal butuh DUA capture segar 400 ms terpisah yang
+# sama-sama di bawah ambang, `swap` butuh minimal dua bacaan rendah di window,
+# dan Kabur kembali menuntut dua bacaan rendah - jalur "HP <20% langsung Kabur"
+# dibuang karena satu frame glitch bisa membuat bot kabur dari battle sehat.
+# Heal juga berhenti membayar dua kali: percobaan kedua dihapus, verifikasi
+# sesudah minum dibaca 6x selama 4 detik, dan noop hanya menjeda heal 5 menit
+# (bukan mematikannya untuk sisa run). Tas membuktikan biayanya: Super Charge
+# 110 -> 90 dalam satu jam uji.
+$BotVersion = "2.33"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -877,7 +889,7 @@ $di = 0
 # -Seconds 0 (or negative) means "run until the window is closed or Ctrl+C".
 $deadline = if ($Seconds -le 0) { [DateTime]::MaxValue } else { (Get-Date).AddSeconds($Seconds) }
 $basics=0; $skillFired=0; $skillNotfound=0; $walks=0
-$heals=0; $healFails=0; $healOff=$false; $minHp=100; $unknown=0
+$heals=0; $healFails=0; $healOffUntil=(Get-Date).AddYears(-1); $minHp=100; $unknown=0
 $unkStep=0
 $turn = 0
 # Skill ladder, strongest slot first. MinDs is a floor, not a cost table: a slot
@@ -1125,9 +1137,13 @@ while ((Get-Date) -lt $deadline) {
   # minimum was below 40.
   if ($hp -ge 0) {
     $winMin = if ($hpWin.Count -gt 0) { ($hpWin | Measure-Object -Minimum).Minimum } else { $hp }
+    $lowBefore = @($hpWin | Where-Object { $_ -ge 0 -and $_ -lt 40 }).Count
     $hpWin.Add($hp) | Out-Null
     if ($hpWin.Count -gt 6) { $hpWin.RemoveAt(0) }
-    if ($winMin -ge 0 -and $winMin -lt 40 -and $hpWin.Count -ge 4 -and
+    # Two low reads, not one: a single misread frame invents a lead that was
+    # never there and logs a death that did not happen (the same glitch that
+    # read hp=41 on a 93% bar at 15:29:29 on Central Park).
+    if ($lowBefore -ge 2 -and $winMin -ge 0 -and $winMin -lt 40 -and $hpWin.Count -ge 4 -and
         ($hpWin | Where-Object { $_ -ge 0 -and $_ -lt 40 }).Count -eq 0) {
       "$ts,swap,$winMin,$ds,-,lead replaced hp jumped to $hp" | Add-Content $LogPath
       "$ts SWAP lead changed: $winMin% -> $hp%"
@@ -1455,17 +1471,28 @@ while ((Get-Date) -lt $deadline) {
     }
     if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }
     $sinceHeal = ((Get-Date) - $lastHeal).TotalSeconds
-    if ($hp -ge 0 -and $hp -lt $HealBelow -and $sinceHeal -gt 20 -and -not $healOff) {
+    if ($hp -ge 0 -and $hp -lt $HealBelow -and $sinceHeal -gt 20 -and (Get-Date) -ge $healOffUntil) {
       # The read that triggered this may be one frame old: a death swap or a
       # panel transition can raise the party's HP between the read and the bag
       # opening, and the potion is then spent on a full digimon (Central Park
       # live 09:44:54, heal_noop 41 -> 41, one Super Charge wasted). Spend
       # nothing unless a fresh capture still reads below the line.
+      #
+      # One fresh capture is not enough on this client: a single frame can
+      # misread the bar by tens of points (Central Park live 13 Dec 15:29:29
+      # read hp=41 while the HUD printed "HP 3064/3292" = 93%), and each such
+      # glitch bought a potion on a full party (heal rows 50 -> 76, 51 -> 76).
+      # Two reads 400 ms apart must agree before the bag opens.
       $c0 = Cap $h
       if ($null -ne $c0) {
         $hp0 = ([F17]::HpDs($c0))[0]; $c0.Dispose()
         if ($hp0 -lt 0 -or $hp0 -ge $HealBelow) { continue }
-        $hp = $hp0
+        Start-Sleep -Milliseconds 400
+        $c1 = Cap $h
+        if ($null -eq $c1) { continue }
+        $hp1 = ([F17]::HpDs($c1))[0]; $c1.Dispose()
+        if ($hp1 -lt 0 -or $hp1 -ge $HealBelow) { continue }
+        $hp = [Math]::Min($hp0, $hp1)
       }
       $before = $hp
       [F17]::Key($h, 0x49, 0x17, $false)
@@ -1488,26 +1515,29 @@ while ((Get-Date) -lt $deadline) {
       # measured as empty and every heal aborted before the apply key was sent.
       # The effect is the only honest gate - close the bag, read HP, and only if
       # nothing changed reopen and retry. Two attempts, at most two items spent.
+      # One item per event. The retry that re-opened the bag and pressed use a
+      # second time was meant for a "pakai" that never landed, but the bar
+      # under-reads a low party, so almost every heal looked like a miss and paid
+      # twice (Super Charge 110 -> 90 in one hour of testing). A missed use now
+      # just logs a noop and pauses heal for 5 minutes.
       $end = -1
-      for ($try = 0; $try -lt 2; $try++) {
+      for ($try = 0; $try -lt 1; $try++) {
         $useVk = @(0x5A, 0x2C)
-        if ($try -eq 1) {
-          [F17]::Key($h, 0x49, 0x17, $false)
-          Start-Sleep -Milliseconds 800
-          [F17]::Key($h, 0x5A, 0x2C, $false)
-          Start-Sleep -Milliseconds 650
-        }
         [F17]::Key($h, $useVk[0], $useVk[1], $false)
         Start-Sleep -Milliseconds 1100
         [void](CloseBag)
-        # The HP bar can lag the confirm by a frame or two, so read up to three
-        # times and keep the highest value; a single early read logged a heal as
-        # "3% -> 3%" even when the potion had applied.
-        for ($k = 0; $k -lt 3; $k++) {
+        # The HP bar can lag the confirm by a frame or two, so read six times
+        # over ~4 s and keep the highest value. Three reads over 1.5 s were not
+        # enough: Central Park live 15:45:16 spent a potion on a 3% lead, read
+        # "3 -> 3", retried with a second potion and disabled heal for the run -
+        # while the next minute read 71%. The bag count says the same thing:
+        # Super Charge went 110 -> 90 across a handful of heal events, i.e. two
+        # items per heal.
+        for ($k = 0; $k -lt 6; $k++) {
           $c = Cap $h
           if ($null -ne $c) { $v = ([F17]::HpDs($c))[0]; if ($v -gt $end) { $end = $v }; $c.Dispose() }
           if ($end -gt $before) { break }
-          Start-Sleep -Milliseconds 500
+          Start-Sleep -Milliseconds 700
         }
         if ($end -gt $before) { break }
       }
@@ -1524,12 +1554,15 @@ while ((Get-Date) -lt $deadline) {
         # Two items spent and the bar did not move: the bag's first slot is no
         # longer an HP potion for this party, or the "PAKAI KE SIAPA?" list
         # targets a full partner. Snow Mountain live 14:23:44 burned two Super
-        # Charge (110 left in the bag) on a 16% lead that then died. Stop trying
-        # for the rest of the run instead of spending an item per field pass;
-        # fleeing is the cheaper recovery and it does not touch the bag.
-        $healOff = $true
-        "$ts,heal_noop,$before,$ds,-,hp_end=$end heal off" | Add-Content $LogPath
-        "$ts HEAL-NOOP $before% -> $end% (heal disabled for this run)"
+        # Charge (110 left in the bag) on a 16% lead that then died.
+        #
+        # A noop must not disable heal for the whole run: the bar under-reads a
+        # low party (3% measured on a lead that read 71% a minute later), so one
+        # bad verification would abandon healing for hours. Pause 5 minutes
+        # instead - long enough to stop bleeding items, short enough to recover.
+        $healOffUntil = (Get-Date).AddSeconds(300)
+        "$ts,heal_noop,$before,$ds,-,hp_end=$end heal off 300s" | Add-Content $LogPath
+        "$ts HEAL-NOOP $before% -> $end% (heal paused 5 min)"
       }
       $lastHeal = Get-Date; continue
     }
@@ -1891,13 +1924,14 @@ while ((Get-Date) -lt $deadline) {
       $fleeTries -lt 4 -and ((Get-Date) - $fleeAt).TotalSeconds -ge 3) {
     $fledThisBattle = $false
   }
-  # A second read is normally required so a one-frame bar glitch cannot spend a
-  # turn on flee (live 08:03:48, hp=12 on a party at 82%). Below 20% that wait is
-  # what kills: Snow Mountain live 14:23:44 read a 16% lead, the next battle
-  # started at 14:24:28 and the lead was gone (16 -> 97 swap). So the first
-  # critical read is enough there.
-  $hpCritical = ($hp -ge 0 -and $hp -lt 20)
-  if ($hp -ge 0 -and $hp -lt $FleeBelow -and ($hpLowRuns -ge 2 -or $hpCritical) -and -not $fledThisBattle) {
+  # A second read is required so a one-frame bar glitch cannot spend a turn on
+  # flee (live 08:03:48, hp=12 on a party at 82%; Central Park 15:29:29 read 41
+  # on a 93% bar). $hpLowRuns counts lows inside a six-frame ring, so "two lows"
+  # means two frames, not two consecutive ones - which is what the Snow Mountain
+  # death needed: 14:23:44 read a 16% lead and the next battle at 14:24:28 found
+  # it gone (16 -> 97 swap). A critical single read is NOT enough: that same
+  # glitch would flee a healthy fight.
+  if ($hp -ge 0 -and $hp -lt $FleeBelow -and $hpLowRuns -ge 2 -and -not $fledThisBattle) {
     $fledThisBattle = $true
     $fleeAt = Get-Date
     $fleeTries++
