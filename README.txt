@@ -199,6 +199,41 @@ CARA PAKAI
       DS 1%, 1 heal 52->70, 0 heal_noop, 0 stuck, 0 flee, HP terendah
       52%. Command bar teal (goldOk=false, hint=335, hudRows=26) diterima
       sebagai giliran; 45 frame hub hanya 2 TURN=true, keduanya battle.
+      v2.33: heal Central Park ternyata tidak pernah memakai item, dan panel
+      MENANG party Patamon terlewat 3 px. Soak farm-163840 (16:38:43-16:54:04,
+      Patamon Lv 51 + Bearmon + Azumon) mencatat 4 heal_noop (27->27, 23->23,
+      19->19, 19->19), party turun ke 19%, 20 flee, 0 serangan - dan tas tidak
+      kehilangan satu item pun (region slot 1 identik, 0 dari 5500 piksel
+      berubah). Sebabnya urutan tombol: I membuka tas, Z pertama hanya
+      mengangkat item dan memunculkan dialog "PAKAI KE SIAPA?" (Patamon /
+      Bearmon / Azumon), lalu Z kedua baru memakai item ke baris tersorot.
+      v2.33 berhenti sesudah satu Z dan menutup tas, jadi item tidak pernah
+      masuk; uji manual di dialog itu: satu Z = 782 -> 1782 HP (heal 1000).
+      Sekarang Z kedua dikirim hanya kalau dialog benar-benar tampil, karena
+      dialog TETAP terbuka sesudah item terpakai dan Z tanpa gerbang =
+      double spend lama. Detektor HealDialog memindai band 0.375..0.480 W x
+      0.38..0.48 H dan mengambil baris terpadat: dialog 116-118 px putih, tas
+      biasa 20, lapangan 8, battle 15-37. Koordinat ref absolut dibuang karena
+      dialog itu duduk 21 ref-px lebih rendah di tangkapan bot (1119x763)
+      daripada di screenshot 1103x724 - kotak absolut lama membaca 110,
+      sehingga gerbangnya sendiri yang memblokir heal. Cacat kedua: panel
+      MENANG party ini terukur win=432, sedangkan gerbang v2.31/v2.32 menuntut
+      435 (450*sx^2), jadi panel terlewat 3 px dan bot masuk siklus Z lambat;
+      ambang sekarang 380*sx^2 = 368 (44 px di atas tas terlebar 324, 64 px di
+      bawah panel tersempit 432). Sisa v2.33: heal hanya dibuka kalau dua
+      capture segar 400 ms sama-sama di bawah HealBelow (satu frame pernah
+      membaca 41 pada bar 93%), satu item per heal tanpa retry, verifikasi
+      pasca-minum 6 bacaan x 700 ms, heal_noop hanya menjeda heal 5 menit
+      (healOffUntil) bukan mematikan untuk sisa run, swap dan kabur sama-sama
+      menuntut >=2 bacaan rendah di ring 6 frame. Bukti live: farm-170155
+      (17:01:57-17:15:37) 16 battle_start, 44 MENANG (win=536), 9/9 VBreath
+      memotong DS, 1 HammerPunch, 19 basic, HP terendah 40%, 0 flee, 0 swap,
+      0 stuck_*, 0 no_battle; farm-171942 (17:19:44-17:33:30) 10 battle_start,
+      27 MENANG, 5/5 heal (36->60, 44->65, 48->72, 52->78, 36->60),
+      0 heal_nodlg, 0 heal_noop, 0 heal_fail, 0 flee, 0 swap, 0 stuck_*,
+      HP terendah 36%, dengan tas 29 -> 24 = tepat satu item per heal.
+      VBreath 0 di run kedua bukan regresi: DS party itu 2% sepanjang soak,
+      jadi tangga turun ke basic (21 baris, tidak menumpuk).
       v2.32: party tidak lagi mati diam-diam di Snow Mountain. Soak v2.31
       14:02-14:26 (farm-140202) mencatat 2 digimon hilang tanpa jejak:
       14:21:14 "heal 19->97" sebenarnya swap setelah mati, dan 14:23:44

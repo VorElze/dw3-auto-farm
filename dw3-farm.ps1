@@ -594,6 +594,21 @@ public class F17 {
   public static int InvTitle(Bitmap b) { int dx=DX(b), dy=DY(b); return White(b,360+dx,435+dx,262+dy,292+dy); }
   public static int WinTitle(Bitmap b) { int dx=DX(b), dy=DY(b); return White(b,470+dx,570+dx,262+dy,294+dy); }
   public static int DialogWhite(Bitmap b) { int dx=DX(b), dy=DY(b); return White(b,515+dx,625+dx,355+dy,382+dy); }
+  // "PAKAI KE SIAPA?" header band. Absolute ref coords do not survive both
+  // client sizes - the list sits 21 ref-px lower at the bot's 1119x763 capture
+  // than on a 1103x724 screenshot - so scan a band of rows and keep the widest
+  // one. Open list: 116-118 white px in a single row, over 11 consecutive rows.
+  // Plain bag: 20. Field: 8.
+  public static int HealDialog(Bitmap b) {
+    int x0=(int)(0.375*b.Width), x1=(int)(0.480*b.Width);
+    int y0=(int)(0.38*b.Height), y1=(int)(0.48*b.Height), max=0;
+    for (int y=y0;y<=y1;y++) { int n=0;
+      for (int x=x0;x<=x1;x++) { if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+        if (c.R>170&&c.G>170&&c.B>170) n++; }
+      if (n>max) max=n;
+    }
+    return max;
+  }
   // fraction of dark-maroon panel pixels in the item grid area: the bag is the
   // only screen that fills that rectangle with the panel colour
   public static int InvPct(Bitmap b) {
@@ -1419,10 +1434,14 @@ while ((Get-Date) -lt $deadline) {
     # the bag reads inv=41 and the result page inv=44, so "invPct < 15" blocked
     # every MENANG (0 rows in farm-100013/farm-100404/farm-094349) and never
     # separated the bag at all. WinTitle does separate them on the same frames:
-    # bag 213, result page 433 (Snow Mountain 524). The threshold is scaled by
-    # sx^2 because it is a pixel count over a two-dimensional box: 450 ref-px
-    # lands at 324 here, 111 above the bag and 109 below the page.
-    if ($win -ge [int](450 * $sx * $sx) -and $hp -lt 0) {
+    # bag 213, result page 433..536 (Snow Mountain 524). The threshold is scaled
+    # by sx^2 because it is a pixel count over a two-dimensional box.
+    #
+    # 450 ref-px (435 here) was too tight: the Patamon/Bearmon/Azumon party
+    # drew the result page at 432 and the fast path missed it by three pixels.
+    # 380 ref-px lands at 368 - still 44 above the widest bag (324) and 64
+    # below the narrowest result page (432).
+    if ($win -ge [int](380 * $sx * $sx) -and $hp -lt 0) {
       [F17]::Key($h, 0x5A, 0x2C, $false)
       "$ts,panel_advance,$hp,$ds,-,MENANG win=$win" | Add-Content $LogPath
       # The result panel is the end of the fight, not a frame inside it. Clear
@@ -1524,7 +1543,28 @@ while ((Get-Date) -lt $deadline) {
       for ($try = 0; $try -lt 1; $try++) {
         $useVk = @(0x5A, 0x2C)
         [F17]::Key($h, $useVk[0], $useVk[1], $false)
-        Start-Sleep -Milliseconds 1100
+        Start-Sleep -Milliseconds 900
+        # The first Z only lifts the item out of the grid and opens the
+        # "PAKAI KE SIAPA?" target list; a SECOND Z applies it to the
+        # highlighted row (the lowest-HP party member). v2.33 stopped after the
+        # first Z, so nothing was ever applied: Central Park live 16:38-16:54
+        # logged four heal_noop rows, the party sank 27 -> 19, and the bag did
+        # not lose a single item (0 of 5500 pixels changed). One Z on that open
+        # dialog takes Patamon 782 -> 1782, i.e. exactly the 1000 HP heal.
+        #
+        # The second Z is gated on the list being drawn: the list STAYS open
+        # after a successful use, so an ungated retry is the same double spend
+        # this build exists to remove (Super Charge 110 -> 90 in one hour).
+        $c = Cap $h
+        if ($null -ne $c) {
+          $dlg = [F17]::HealDialog($c); $c.Dispose()
+          if ($dlg -ge 90) {
+            [F17]::Key($h, $useVk[0], $useVk[1], $false)
+            Start-Sleep -Milliseconds 900
+          } else {
+            "$ts,heal_nodlg,$before,$ds,-,dlg=$dlg" | Add-Content $LogPath
+          }
+        }
         [void](CloseBag)
         # The HP bar can lag the confirm by a frame or two, so read six times
         # over ~4 s and keep the highest value. Three reads over 1.5 s were not
