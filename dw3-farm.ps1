@@ -213,7 +213,7 @@ $ErrorActionPreference = "Stop"
 # sesudah minum dibaca 6x selama 4 detik, dan noop hanya menjeda heal 5 menit
 # (bukan mematikannya untuk sisa run). Tas membuktikan biayanya: Super Charge
 # 110 -> 90 dalam satu jam uji.
-$BotVersion = "2.33"
+$BotVersion = "2.34"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -608,6 +608,79 @@ public class F17 {
       if (n>max) max=n;
     }
     return max;
+  }
+  // Rows of the "PAKAI KE SIAPA?" list. Each digit box on the right prints
+  // "cur/max" in green (110,230,154). The font is a fixed pixel font, so two
+  // equal numbers render pixel-identical: compare the left glyphs with the
+  // right glyphs around the slash instead of OCR-ing digits, and the check
+  // survives every window scale because both halves are from the same frame.
+  // Returns one long per row, list order: low 2 bits = status (0 full HP,
+  // 1 needs heal, 2 unreadable), upper bits = pixel hash of the row (to notice
+  // a Z that spent nothing). Empty array = no list visible.
+  public static long[] HealState(Bitmap b) {
+    int W=b.Width, H=b.Height;
+    int x0=(int)(0.50*W), x1=(int)(0.66*W);
+    int y0=(int)(0.40*H), y1=(int)(0.60*H);
+    if (x1>=W) x1=W-1; if (y1>=H) y1=H-1;
+    int nY=y1-y0+1, nX=x1-x0+1;
+    bool[][] ink=new bool[nY][]; int[] cnt=new int[nY];
+    for (int yy=0; yy<nY; yy++) {
+      ink[yy]=new bool[nX];
+      for (int xx=0; xx<nX; xx++) {
+        Color c=b.GetPixel(x0+xx,y0+yy);
+        bool g=c.G>=190 && c.R<=150 && (c.G-c.R)>=70 && c.B>=70;
+        ink[yy][xx]=g; if(g) cnt[yy]++;
+      }
+    }
+    var res=new System.Collections.Generic.List<long>();
+    int y=0;
+    while (y<nY) {
+      if (cnt[y]<6) { y++; continue; }
+      int ys=y, ye=y;
+      while (ye+1<nY && cnt[ye+1]>=2) ye++;
+      int hgt=ye-ys+1;
+      // hash of the whole band, so a no-op Z is distinguishable from a heal
+      ulong hsh=1469598103934665603UL;
+      for (int yy=ys; yy<=ye; yy++) for (int xx=0; xx<nX; xx++) {
+        hsh ^= ink[yy][xx] ? 1UL : 0UL; hsh *= 1099511628211UL;
+      }
+      int st=2;
+      if (hgt>=5 && hgt<=24) {
+        var groups=new System.Collections.Generic.List<int[]>();
+        int x=0;
+        while (x<nX) {
+          bool col=false;
+          for (int yy=ys; yy<=ye && !col; yy++) if (ink[yy][x]) col=true;
+          if (!col) { x++; continue; }
+          int xs=x, xe=x;
+          while (xe+1<nX) {
+            bool c2=false;
+            for (int yy=ys; yy<=ye && !c2; yy++) if (ink[yy][xe+1]) c2=true;
+            if (!c2) break; xe++;
+          }
+          groups.Add(new int[]{xs,xe});
+          x=xe+1;
+        }
+        int n=groups.Count;
+        if (n>=3) {
+          if ((n&1)==0) st=1;   // different digit counts => cur < max
+          else {
+            int k=n/2; bool eq=true;
+            for (int i=0; i<k && eq; i++) {
+              int[] a=groups[i], c=groups[k+1+i];
+              if (a[1]-a[0]!=c[1]-c[0]) { eq=false; break; }
+              for (int yy=ys; yy<=ye && eq; yy++)
+                for (int xx=0; xx<=a[1]-a[0]; xx++)
+                  if (ink[yy][a[0]+xx]!=ink[yy][c[0]+xx]) { eq=false; break; }
+            }
+            st=eq?0:1;
+          }
+        }
+      }
+      res.Add((long)((hsh<<2)|(ulong)(long)st));
+      y=ye+1;
+    }
+    return res.ToArray();
   }
   // fraction of dark-maroon panel pixels in the item grid area: the bag is the
   // only screen that fills that rectangle with the panel colour
@@ -1540,25 +1613,55 @@ while ((Get-Date) -lt $deadline) {
       # twice (Super Charge 110 -> 90 in one hour of testing). A missed use now
       # just logs a noop and pauses heal for 5 minutes.
       $end = -1
+      $rowsDone = 0; $spent = 0; $usedList = $false
       for ($try = 0; $try -lt 1; $try++) {
         $useVk = @(0x5A, 0x2C)
         [F17]::Key($h, $useVk[0], $useVk[1], $false)
         Start-Sleep -Milliseconds 900
-        # The first Z only lifts the item out of the grid and opens the
-        # "PAKAI KE SIAPA?" target list; a SECOND Z applies it to the
-        # highlighted row (the lowest-HP party member). v2.33 stopped after the
-        # first Z, so nothing was ever applied: Central Park live 16:38-16:54
-        # logged four heal_noop rows, the party sank 27 -> 19, and the bag did
-        # not lose a single item (0 of 5500 pixels changed). One Z on that open
-        # dialog takes Patamon 782 -> 1782, i.e. exactly the 1000 HP heal.
-        #
-        # The second Z is gated on the list being drawn: the list STAYS open
-        # after a successful use, so an ungated retry is the same double spend
-        # this build exists to remove (Super Charge 110 -> 90 in one hour).
+        # The first Z lifts the item out of the grid and opens the "PAKAI KE
+        # SIAPA?" target list. v2.34: every listed digimon is healed to full,
+        # not just the highlighted top one. Z applies one item (1000 HP) to
+        # the highlighted row and the list stays open with the cursor where it
+        # was; Down moves to the next row. HealState tells full HP (cur == max
+        # glyphs) from a row that still needs more, and its pixel hash tells a
+        # spent item from a Z the game ignored (stock empty), so the loop stops
+        # instead of burning potions.
         $c = Cap $h
         if ($null -ne $c) {
-          $dlg = [F17]::HealDialog($c); $c.Dispose()
-          if ($dlg -ge 90) {
+          $dlg = [F17]::HealDialog($c)
+          $st0 = @()
+          foreach ($v in @([F17]::HealState($c))) { $st0 += [long]$v }
+          $c.Dispose()
+          if ($dlg -ge 90 -and $st0.Count -gt 0) {
+            $usedList = $true
+            $curRow = 0; $noop = $false
+            for ($ri = 0; $ri -lt $st0.Count -and -not $noop; $ri++) {
+              while ($curRow -lt $ri) {
+                [F17]::Key($h, 0x28, 0x50, $true)
+                Start-Sleep -Milliseconds 200
+                $curRow++
+              }
+              $st = $st0[$ri] -band 3
+              if ($st -eq 0 -or $st -eq 2) { continue }
+              for ($j = 0; $j -lt 8; $j++) {
+                $sigBefore = $st0[$ri] -shr 2
+                [F17]::Key($h, $useVk[0], $useVk[1], $false)
+                Start-Sleep -Milliseconds 950
+                $spent++
+                $c = Cap $h
+                if ($null -eq $c) { $noop = $true; break }
+                $st1 = @()
+                foreach ($v in @([F17]::HealState($c))) { $st1 += [long]$v }
+                $c.Dispose()
+                if ($st1.Count -le $ri) { $noop = $true; break }
+                $ns = $st1[$ri] -band 3
+                if ($ns -eq 0) { $rowsDone++; $st0 = $st1; break }
+                if ($ns -eq 2 -or (($st1[$ri] -shr 2) -eq $sigBefore)) { $noop = $true; break }
+                $st0 = $st1
+              }
+            }
+          } elseif ($dlg -ge 90) {
+            # List open but numbers unreadable: old single-row path.
             [F17]::Key($h, $useVk[0], $useVk[1], $false)
             Start-Sleep -Milliseconds 900
           } else {
@@ -1581,14 +1684,18 @@ while ((Get-Date) -lt $deadline) {
         }
         if ($end -gt $before) { break }
       }
-      if ($end -gt $before) {
+      if ($end -gt $before -or $rowsDone -gt 0) {
         $heals++
         # The ring must forget the low reads: a full bar after a heal looks
         # exactly like a fresh lead, and the swap detector would report the
         # potion as a death.
         $hpWin.Clear()
-        "$ts,heal,$before,$ds,-,hp_end=$end" | Add-Content $LogPath
-        "$ts HEAL $before% -> $end%"
+        "$ts,heal,$before,$ds,-,hp_end=$end rows=$rowsDone spent=$spent list=$usedList" | Add-Content $LogPath
+        "$ts HEAL $before% -> $end% (rows full=$rowsDone items=$spent)"
+      } elseif ($usedList -and $spent -eq 0) {
+        # The list was read and every row already showed cur == max: the low
+        # HUD read was a glitch. Nothing was spent, so do not pause heal.
+        "$ts HEAL-SKIP list shows all rows full (0 items used)"
       } else {
         $healFails++
         # Two items spent and the bar did not move: the bag's first slot is no
@@ -1601,8 +1708,8 @@ while ((Get-Date) -lt $deadline) {
         # bad verification would abandon healing for hours. Pause 5 minutes
         # instead - long enough to stop bleeding items, short enough to recover.
         $healOffUntil = (Get-Date).AddSeconds(300)
-        "$ts,heal_noop,$before,$ds,-,hp_end=$end heal off 300s" | Add-Content $LogPath
-        "$ts HEAL-NOOP $before% -> $end% (heal paused 5 min)"
+        "$ts,heal_noop,$before,$ds,-,hp_end=$end spent=$spent list=$usedList heal off 300s" | Add-Content $LogPath
+        "$ts HEAL-NOOP $before% -> $end% (spent=$spent list=$usedList, heal paused 5 min)"
       }
       $lastHeal = Get-Date; continue
     }
