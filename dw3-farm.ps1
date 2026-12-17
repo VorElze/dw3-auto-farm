@@ -5,7 +5,7 @@
   [string]$Probe = "",
   [int]$ForceW = 0,
   [int]$ForceH = 0,
-  [double]$HealBelow = 55,
+  [double]$HealBelow = 100,
   [double]$SaveDsBelow = 45,
   [switch]$Fish,
   [int]$FishBubble = 800,
@@ -213,7 +213,7 @@ $ErrorActionPreference = "Stop"
 # sesudah minum dibaca 6x selama 4 detik, dan noop hanya menjeda heal 5 menit
 # (bukan mematikannya untuk sisa run). Tas membuktikan biayanya: Super Charge
 # 110 -> 90 dalam satu jam uji.
-$BotVersion = "2.34"
+$BotVersion = "2.35"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -628,7 +628,13 @@ public class F17 {
       ink[yy]=new bool[nX];
       for (int xx=0; xx<nX; xx++) {
         Color c=b.GetPixel(x0+xx,y0+yy);
-        bool g=c.G>=190 && c.R<=150 && (c.G-c.R)>=70 && c.B>=70;
+        // Unselected rows print HP in green (110,230,154). The highlighted row
+        // (the one the cursor sits on, which is exactly the damaged digimon the
+        // bot must heal) prints HP in yellow (255,216,74) - live 11:31: Gui
+        // ilmon 2620/5816 was skipped as "no band", so spent=0 and the lead
+        // stayed yellow. Match both colours.
+        bool g=(c.G>=190 && c.R<=150 && (c.G-c.R)>=70 && c.B>=70)
+            || (c.R>=230 && c.G>=190 && c.B>=40 && c.B<=130);
         ink[yy][xx]=g; if(g) cnt[yy]++;
       }
     }
@@ -719,13 +725,14 @@ public class F17 {
       // 91/69 while the screen showed HP 5108/5418, DS 4/525, EXP ~69%.
       if (got==1 && (best<len0-3 || best>len0+3)) continue;
       if ((y-lastY)<4) continue;
-      int fill=0; bool orange=false;
+      int fill=0; bool orange=false; Color fc=Color.Empty;
       for (int yy=y+1; yy<=y+3 && yy<b.Height && !orange; yy++) {
         int run=0;
         for (int x=bx0+1; x<=bx1; x++) {
           if (!In(b,x,yy)) break;
           Color c=b.GetPixel(x,yy);
           if (!IsFill(c)) break;
+          if (fc.IsEmpty) fc=c;
           // EXP fill is orange (255,156,28); the HP fill is yellow
           // (255,216,74) and both pass R>=200 && B<=80, so the old test threw
           // the HP bar away and scored the DS bar as HP: live 08:08 on a
@@ -742,6 +749,14 @@ public class F17 {
       if (fill<2 && got==0) continue;
       if (fill<1) continue;
       int pct = fill*100/best;
+      // Full HP fills green (110,230,154); any damage turns the fill yellow
+      // (255,216,74) or red - R above G. Bar rounding can print 100% for a
+      // yellow bar that is 1 px short, so cap a non-green fill at 99: the HUD
+      // says "damaged" even when the width says full.
+      if (got==0 && !fc.IsEmpty && fc.R > fc.G && pct > 99) pct = 99;
+      // A full green bar measured 97% (the frame's 2 edge px are not fill);
+      // that made HEAL-Below-100 open the bag every 20 s on a full party.
+      if (got==0 && !fc.IsEmpty && fc.G > fc.R && fill >= best-2) pct = 100;
       if (got==0) { hpPct=pct; len0=best; } else dsPct=pct;
       got++; lastY=y;
     }
@@ -1031,6 +1046,7 @@ $turnKey = ""
 $keyCand = ""
 $keyCandRun = 0
 $lastHeal = (Get-Date).AddSeconds(-60)
+$lastPartyCheck = (Get-Date).AddSeconds(-60)
 $logged = $false
 $darkFrames = 0
 $capFails = 0
@@ -1563,29 +1579,44 @@ while ((Get-Date) -lt $deadline) {
     }
     if ($hp -ge 0 -and $hp -lt $minHp) { $minHp = $hp }
     $sinceHeal = ((Get-Date) - $lastHeal).TotalSeconds
-    if ($hp -ge 0 -and $hp -lt $HealBelow -and $sinceHeal -gt 20 -and (Get-Date) -ge $healOffUntil) {
-      # The read that triggered this may be one frame old: a death swap or a
-      # panel transition can raise the party's HP between the read and the bag
-      # opening, and the potion is then spent on a full digimon (Central Park
-      # live 09:44:54, heal_noop 41 -> 41, one Super Charge wasted). Spend
-      # nothing unless a fresh capture still reads below the line.
-      #
-      # One fresh capture is not enough on this client: a single frame can
-      # misread the bar by tens of points (Central Park live 13 Dec 15:29:29
-      # read hp=41 while the HUD printed "HP 3064/3292" = 93%), and each such
-      # glitch bought a potion on a full party (heal rows 50 -> 76, 51 -> 76).
-      # Two reads 400 ms apart must agree before the bag opens.
-      $c0 = Cap $h
-      if ($null -ne $c0) {
-        $hp0 = ([F17]::HpDs($c0))[0]; $c0.Dispose()
-        if ($hp0 -lt 0 -or $hp0 -ge $HealBelow) { continue }
-        Start-Sleep -Milliseconds 400
-        $c1 = Cap $h
-        if ($null -eq $c1) { continue }
-        $hp1 = ([F17]::HpDs($c1))[0]; $c1.Dispose()
-        if ($hp1 -lt 0 -or $hp1 -ge $HealBelow) { continue }
-        $hp = [Math]::Min($hp0, $hp1)
+    $nowH = Get-Date
+    $doHeal = $false
+    if ($hp -ge 0 -and $sinceHeal -gt 20 -and $nowH -ge $healOffUntil) {
+      if ($hp -lt $HealBelow) {
+        # The read that triggered this may be one frame old: a death swap or a
+        # panel transition can raise the party's HP between the read and the
+        # bag opening, and the potion is then spent on a full digimon (Central
+        # Park live 09:44:54, heal_noop 41 -> 41, one Super Charge wasted).
+        # Spend nothing unless a fresh capture still reads below the line.
+        #
+        # One fresh capture is not enough on this client: a single frame can
+        # misread the bar by tens of points (Central Park live 13 Dec 15:29:29
+        # read hp=41 while the HUD printed "HP 3064/3292" = 93%), and each such
+        # glitch bought a potion on a full party (heal rows 50 -> 76, 51 -> 76).
+        # Two reads 400 ms apart must agree before the bag opens.
+        $c0 = Cap $h
+        if ($null -ne $c0) {
+          $hp0 = ([F17]::HpDs($c0))[0]; $c0.Dispose()
+          if ($hp0 -ge 0 -and $hp0 -lt $HealBelow) {
+            Start-Sleep -Milliseconds 400
+            $c1 = Cap $h
+            if ($null -ne $c1) {
+              $hp1 = ([F17]::HpDs($c1))[0]; $c1.Dispose()
+              if ($hp1 -ge 0 -and $hp1 -lt $HealBelow) {
+                $hp = [Math]::Min($hp0, $hp1); $doHeal = $true
+              }
+            }
+          }
+        }
+      } elseif (($nowH - $lastPartyCheck).TotalSeconds -ge 60) {
+        # The HUD only shows the lead digimon. When the lead is full green the
+        # other two can still be yellow, so open the bag and let the
+        # "PAKAI KE SIAPA?" list be the party health check. All rows full costs
+        # no item (HEAL-SKIP) and happens at most once a minute.
+        $lastPartyCheck = $nowH; $doHeal = $true
       }
+    }
+    if ($doHeal) {
       $before = $hp
       [F17]::Key($h, 0x49, 0x17, $false)
       Start-Sleep -Milliseconds 800
@@ -1684,7 +1715,7 @@ while ((Get-Date) -lt $deadline) {
         }
         if ($end -gt $before) { break }
       }
-      if ($end -gt $before -or $rowsDone -gt 0) {
+      if ($rowsDone -gt 0 -or ($spent -gt 0 -and $end -gt $before)) {
         $heals++
         # The ring must forget the low reads: a full bar after a heal looks
         # exactly like a fresh lead, and the swap detector would report the
