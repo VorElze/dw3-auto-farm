@@ -213,7 +213,7 @@ $ErrorActionPreference = "Stop"
 # sesudah minum dibaca 6x selama 4 detik, dan noop hanya menjeda heal 5 menit
 # (bukan mematikannya untuk sisa run). Tas membuktikan biayanya: Super Charge
 # 110 -> 90 dalam satu jam uji.
-$BotVersion = "2.35"
+$BotVersion = "2.36"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -976,7 +976,7 @@ if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
   New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 }
 "hwnd=$h log=$LogPath"
-"dw3-auto-farm v$BotVersion  mode=" + $(if ($Fish) { "FISH (diam di tepi air, cast otomatis)" } else { "FARM (WASD)" }) + `
+"dw3-auto-farm v$BotVersion  mode=" + $(if ($Fish) { "FISH (diam di tepi air, cast otomatis)" } else { "FARM (A-D)" }) + `
   "  durasi=" + $(if ($Seconds -le 0) { "tanpa batas (Ctrl+C untuk berhenti)" } else { "$([int]($Seconds/60)) menit" })
 "time,event,hp,ds,plate,note" | Set-Content $LogPath
 
@@ -987,7 +987,7 @@ if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
 if ($StepMs -lt 40) { $StepMs = 40 }
 if ($StepMs -gt 400) { $StepMs = 400 }
 
-$dirs = @( @(0x57,0x11,'W'), @(0x53,0x1F,'S'), @(0x41,0x1E,'A'), @(0x44,0x20,'D') )
+$dirs = @( @(0x41,0x1E,'A'), @(0x44,0x20,'D') )
 $di = 0
 # -Seconds 0 (or negative) means "run until the window is closed or Ctrl+C".
 $deadline = if ($Seconds -le 0) { [DateTime]::MaxValue } else { (Get-Date).AddSeconds($Seconds) }
@@ -1863,7 +1863,7 @@ while ((Get-Date) -lt $deadline) {
       "$ts NO BATTLE for $([int]$idleSec) s - jitter only rolls an encounter on a field; park the character there"
       $wanderLogAt = $idleSec
     }
-    $d = $dirs[$di % 4]; $di++
+    $d = $dirs[$di % 2]; $di++
     [F17]::Hold($h, $d[0], $d[1], $StepMs)
     $walks++
     Start-Sleep -Milliseconds 90; continue
