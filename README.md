@@ -39,8 +39,8 @@ yang dinyatakan stabil (`git checkout stable`); versi lama bisa diambil dengan
 
 | Versi | Sorotan |
 |---|---|
-| `v2.39` | Skill tidak lagi turun ke serangan biasa saat bacaan DS telat: penurunan HP musuh ikut dihitung sebagai skill terpakai, dan bacaan diulang sampai ~2,5 detik. |
-| `v2.38` | **Stable.** Heal membaca baris HP berwarna merah (HP rendah) di daftar `PAKAI KE SIAPA?`, jadi semua digimon yang belum hijau ikut diheal dan satu baris bermasalah tidak menghentikan baris lain. |
+| `v2.39` | **Stable.** Skill tidak lagi turun ke serangan biasa saat bacaan DS telat: penurunan HP musuh ikut dihitung sebagai skill terpakai, dan bacaan diulang sampai ~2,5 detik. |
+| `v2.38` | Heal membaca baris HP berwarna merah (HP rendah) di daftar `PAKAI KE SIAPA?`, jadi semua digimon yang belum hijau ikut diheal dan satu baris bermasalah tidak menghentikan baris lain. |
 | `v2.37` | Hotkey global `F9` untuk mulai / hentikan bot, tetap bekerja walau GUI tidak fokus. |
 | `v2.36` | Auto-farm cukup bolak-balik `A`-`D` di lokasi awal, tanpa `W`/`S`. |
 | `v2.35` | Baris HP kuning yang disorot ikut terbaca; heal semua digimon sampai hijau penuh. |
