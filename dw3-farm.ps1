@@ -213,7 +213,7 @@ $ErrorActionPreference = "Stop"
 # sesudah minum dibaca 6x selama 4 detik, dan noop hanya menjeda heal 5 menit
 # (bukan mematikannya untuk sisa run). Tas membuktikan biayanya: Super Charge
 # 110 -> 90 dalam satu jam uji.
-$BotVersion = "2.38"
+$BotVersion = "2.39"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -1876,8 +1876,10 @@ while ((Get-Date) -lt $deadline) {
     # First sight of the bar: let the turn UI finish drawing before deciding.
     Start-Sleep -Milliseconds 1200
     $c = Cap $h
+    $lastEnemyHp = -1
     if ($null -ne $c) {
-      $hd0 = [F17]::HpDs($c); $p0 = [F17]::Plate($c); $c.Dispose()
+      $hd0 = [F17]::HpDs($c); $p0 = [F17]::Plate($c); $eB = [F17]::EnemyHp($c); $c.Dispose()
+      if ($eB -gt 0) { $lastEnemyHp = $eB }
       "$ts,battle_start,$($hd0[0]),$($hd0[1]),$($p0[1]),settled" | Add-Content $LogPath
       "$ts BATTLE start hp=$($hd0[0])% ds=$($hd0[1])% plate=$($p0[1])"
       # The action bar always measures 61 ref-px at slot 1 (measured on every
@@ -2191,6 +2193,7 @@ while ((Get-Date) -lt $deadline) {
   # opens the free chat and keeps keyboard focus (see AGENTS.md).
   [F17]::Key($h, 0x5A, 0x2C, $false)
   $turn++
+  $e0 = if ($lastEnemyHp -gt 0) { $lastEnemyHp } else { $eHp }
   Start-Sleep -Milliseconds 750
 
   $c = Cap $h
@@ -2202,18 +2205,32 @@ while ((Get-Date) -lt $deadline) {
   # gave no DS drop" on turns where the cost had simply not appeared yet, and two
   # of those in a row dropped the ladder to the basic attack for the rest of the
   # fight (farm-122717: 8 basics in a row at ds=85 %, and the v2.15 log in the
-  # report shows the same pattern). A skill read gets a second look ~1 s later and
+  # report shows the same pattern). A skill read gets later looks ~1 s apart and
   # the later value wins.
-  if ($want -gt 1 -and -not ($ds2 -ge 0 -and $ds2 -lt $ds)) {
+  #
+  # The DS read alone still misses casts on some frames (farm-093143: 09:32:13
+  # and 09:32:16 VBreath showed ds 82 -> 82 twice, shifted the ladder, yet the
+  # same slot dropped 82 -> 68 at 09:32:47). A cast that lands also lowers the
+  # enemy HP fill, so an enemy-HP drop counts as a fired skill and keeps the
+  # ladder on that rung; a truly refused skill (silenced, greyed, no target)
+  # moves neither bar. The learned cost is only recorded from a real DS drop.
+  $dsDropped = ($ds2 -ge 0 -and $ds2 -lt $ds)
+  $enemyHit = ($e0 -gt 0 -and $eHp2 -gt 0 -and $eHp2 -lt $e0)
+  for ($try = 0; $try -lt 2 -and $want -gt 1 -and -not $dsDropped -and -not $enemyHit; $try++) {
     Start-Sleep -Milliseconds 950
     $c = Cap $h
     if ($null -ne $c) {
       $hd3 = [F17]::HpDs($c)
       if ($hd3[1] -ge 0) { $ds2 = $hd3[1] }
       if ($hd3[0] -ge 0) { $hp2 = $hd3[0] }
+      $e3 = [F17]::EnemyHp($c)
+      if ($e3 -gt 0) { $eHp2 = $e3 }
       $c.Dispose()
     }
+    $dsDropped = ($ds2 -ge 0 -and $ds2 -lt $ds)
+    $enemyHit = ($e0 -gt 0 -and $eHp2 -gt 0 -and $eHp2 -lt $e0)
   }
+  if ($eHp2 -gt 0) { $lastEnemyHp = $eHp2 }
   if ($want -eq 1) {
     $basics++
     $basicRun++
@@ -2230,11 +2247,11 @@ while ((Get-Date) -lt $deadline) {
       $probeWait = [Math]::Min($probeWait * 2, 24)
     }
   } else { $basicRun = 0 }
-  if ($want -gt 1 -and $ds2 -ge 0 -and $ds2 -lt $ds) {
+  if ($want -gt 1 -and ($dsDropped -or $enemyHit)) {
     $skillFired++; $skillMiss = 0; $probeWait = 3
-    $slotCost[$want] = [Math]::Max($ds - $ds2, 1)
+    if ($dsDropped) { $slotCost[$want] = [Math]::Max($ds - $ds2, 1) }
   }
-  if ($want -gt 1 -and -not ($ds2 -ge 0 -and $ds2 -lt $ds)) {
+  if ($want -gt 1 -and -not $dsDropped -and -not $enemyHit) {
     # One ambiguous read is normal: the cost may not be drawn yet 750 ms after
     # the press. After -SkillTries dead turns the slot is greyed out, has no
     # target, or the partner is silenced - all three want the next rung, never

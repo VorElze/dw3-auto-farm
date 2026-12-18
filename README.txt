@@ -38,6 +38,9 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.39: skill tetap dipakai walau bar DS telat tergambar; HP musuh
+      yang turun ikut dianggap skill terpakai dan pembacaan diulang,
+      jadi partner tidak turun ke serangan biasa padahal DS masih ada.
       v2.38: baris HP merah (HP rendah) di daftar PAKAI KE SIAPA? ikut
       dibaca, jadi semua digimon yang belum hijau diheal sampai penuh;
       satu baris bermasalah tidak lagi menghentikan baris lain.
