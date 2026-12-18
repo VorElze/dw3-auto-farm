@@ -26,10 +26,8 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 
 ## Versi
 
-Versi terbaru saat ini: **[`v2.38`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.38)** -
+Versi terbaru dan **stabil** saat ini: **[`v2.38`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.38)** -
 heal semua baris HP termasuk baris merah, auto-farm `A`-`D`.
-Versi **stabil**: **[`v2.37`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.37)** -
-hotkey global `F9`, heal semua baris HP, auto-farm `A`-`D`.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
 jadi mudah memastikan file mana yang sedang jalan. Tag `stable` menunjuk rilis
@@ -41,8 +39,8 @@ yang dinyatakan stabil (`git checkout stable`); versi lama bisa diambil dengan
 
 | Versi | Sorotan |
 |---|---|
-| `v2.38` | Heal membaca baris HP berwarna merah (HP rendah) di daftar `PAKAI KE SIAPA?`, jadi semua digimon yang belum hijau ikut diheal dan satu baris bermasalah tidak menghentikan baris lain. |
-| `v2.37` | **Stable.** Hotkey global `F9` untuk mulai / hentikan bot, tetap bekerja walau GUI tidak fokus. |
+| `v2.38` | **Stable.** Heal membaca baris HP berwarna merah (HP rendah) di daftar `PAKAI KE SIAPA?`, jadi semua digimon yang belum hijau ikut diheal dan satu baris bermasalah tidak menghentikan baris lain. |
+| `v2.37` | Hotkey global `F9` untuk mulai / hentikan bot, tetap bekerja walau GUI tidak fokus. |
 | `v2.36` | Auto-farm cukup bolak-balik `A`-`D` di lokasi awal, tanpa `W`/`S`. |
 | `v2.35` | Baris HP kuning yang disorot ikut terbaca; heal semua digimon sampai hijau penuh. |
 | `v2.34` | Heal seluruh daftar `PAKAI KE SIAPA?` (bukan cuma baris teratas); stok habis terdeteksi. |
