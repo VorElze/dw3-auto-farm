@@ -220,8 +220,15 @@ $ErrorActionPreference = "Stop"
 # skill_shift, re-probe, atau Tukar/devolve, lalu skill kembali normal begitu
 # ikon menyala lagi. Frame yang benar-benar gelap (Bright < 12) setelah 2,4 dtk
 # juga mengirim basic X+Z alih-alih hanya menunggu. Berlaku di battle farm dan
-# -Fish karena keduanya memakai battle loop yang sama.
-$BotVersion = "2.40"
+# v2.41 = kursor bar aksi kini dibaca dari bingkai sorot cyan/putih (BarSel)
+# lalu digeser per langkah ke slot tujuan (MoveBarTo), bukan reset X atau
+# hitungan Right. Saat DS habis / skill ditolak, kursor hanya bergeser ke KIRI
+# melewati skill (slot 3 -> 2 -> 1 serangan biasa); Left tidak pernah dikirim
+# dari slot 1 sehingga tidak membungkus ke Tukar/devolve/Kabur. Geometri bar
+# memakai toleransi tan ketat (14) agar latar gurun tidak dikira bar, dan
+# rung macet 60 dtk memilih slot 1 secara visual. Berlaku di battle farm dan
+# -Fish karena keduanya memakai loop battle yang sama.
+$BotVersion = "2.41"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -263,13 +270,15 @@ public class F17 {
     return f;
   }
   public static Bitmap Cap(IntPtr h) {
-    RECT r; GetWindowRect(h, out r);
-    int w=r.R-r.L, hh=r.B-r.T;
-    if (w<200||hh<200) return null;
-    var b=new Bitmap(w,hh);
-    using (var g=Graphics.FromImage(b)) { IntPtr dc=g.GetHdc(); PrintWindow(h,dc,2); g.ReleaseHdc(dc); }
-    CB = ContentBottom(b);
-    return b;
+    try {
+      RECT r; GetWindowRect(h, out r);
+      int w=r.R-r.L, hh=r.B-r.T;
+      if (w<200||hh<200) return null;
+      var b=new Bitmap(w,hh);
+      using (var g=Graphics.FromImage(b)) { IntPtr dc=g.GetHdc(); PrintWindow(h,dc,2); g.ReleaseHdc(dc); }
+      CB = ContentBottom(b);
+      return b;
+    } catch { return null; }
   }
   public static void Prepare(Bitmap b) { CB = ContentBottom(b); }
   // PrintWindow hands back an all-black frame for this OpenGL window now and
@@ -279,14 +288,16 @@ public class F17 {
   // the game it returns that window. The caller therefore checks the result for
   // game-specific marks (HP bar or map header) before trusting it.
   public static Bitmap CapAlt(IntPtr h) {
-    RECT r; if(!GetWindowRect(h, out r)) return null;
-    int w=r.R-r.L, hh=r.B-r.T;
-    if (w<200||hh<200) return null;
-    var b=new Bitmap(w,hh);
-    using (var g=Graphics.FromImage(b)) { IntPtr dc=g.GetHdc(); IntPtr s=GetWindowDC(h);
-      BitBlt(dc,0,0,w,hh,s,0,0,unchecked((int)0x40CC0020)); ReleaseDC(h,s); g.ReleaseHdc(dc); }
-    CB = ContentBottom(b);
-    return b;
+    try {
+      RECT r; if(!GetWindowRect(h, out r)) return null;
+      int w=r.R-r.L, hh=r.B-r.T;
+      if (w<200||hh<200) return null;
+      var b=new Bitmap(w,hh);
+      using (var g=Graphics.FromImage(b)) { IntPtr dc=g.GetHdc(); IntPtr s=GetWindowDC(h);
+        BitBlt(dc,0,0,w,hh,s,0,0,unchecked((int)0x40CC0020)); ReleaseDC(h,s); g.ReleaseHdc(dc); }
+      CB = ContentBottom(b);
+      return b;
+    } catch { return null; }
   }
   public static void Key(IntPtr h,int vk,int sc,bool ext) {
     long lp = 1L | ((long)sc<<16);
@@ -325,8 +336,11 @@ public class F17 {
   // (basic fist) stays lit. Slot count varies with the digimon (7 boxes / 2
   // skills, 9 boxes / 4 skills) and the bar is centred, so the boxes, pitch and
   // count are read from the tan frame row instead of hardcoded coordinates.
-  public static bool SkillDim(Bitmap b) {
-    int W=b.Width, H=b.Height, cb=CB; if (cb<=0) return false;
+  // Shared geometry of the bottom action bar: {nSlots, size, pitch, y}.
+  // The bar is centred and its boxes carry a tan top border; one box (the
+  // highlighted one) has a bright cyan/white border instead, so N-matched<=1.
+  static int[] BarGeom(Bitmap b) {
+    int W=b.Width, H=b.Height, cb=CB; if (cb<=0) return null;
     int minLen=Math.Max(8,(int)(0.025*cb)), maxLen=(int)(0.085*cb);
     int ya=(int)(0.86*cb), yb=Math.Min(H-1,(int)(0.955*cb));
     int bestY=-1, bestN=0;
@@ -336,7 +350,10 @@ public class F17 {
       int s=-1;
       for (int x=0; x<W; x++) {
         Color c=b.GetPixel(x,y);
-        bool hit=Math.Abs(c.R-168)<=45 && Math.Abs(c.G-122)<=45 && Math.Abs(c.B-96)<=45;
+        // Exact border tan (168,122,96) with a tight tolerance: the loose
+        // ±45 window matched the desert ground behind the bar (live 866x637
+        // Mobius Desert), so BarGeom found background patches and no slots.
+        bool hit=Math.Abs(c.R-168)<=14 && Math.Abs(c.G-122)<=14 && Math.Abs(c.B-96)<=14;
         if (hit) { if (s<0) s=x; }
         else if (s>=0) {
           int len=x-s;
@@ -347,14 +364,14 @@ public class F17 {
       if (s>=0) { int len=W-s; if (len>=minLen && len<=maxLen) runs.Add(new int[]{s,W-1}); }
       if (runs.Count>bestN) { bestN=runs.Count; best=runs; bestY=y; }
     }
-    if (best.Count<2) return false;
+    if (best.Count<2) return null;
     var lens=new System.Collections.Generic.List<int>();
     foreach (int[] r in best) lens.Add(r[1]-r[0]+1);
     lens.Sort();
     int size=lens[lens.Count/2];
     var use=new System.Collections.Generic.List<int[]>();
     foreach (int[] r in best) if (Math.Abs((r[1]-r[0]+1)-size)<=Math.Max(2,size/5)) use.Add(r);
-    if (use.Count<2) return false;
+    if (use.Count<2) return null;
     var starts=new System.Collections.Generic.List<int>();
     var centers=new System.Collections.Generic.List<double>();
     foreach (int[] r in use) { starts.Add(r[0]); centers.Add((r[0]+r[1])/2.0); }
@@ -363,7 +380,7 @@ public class F17 {
       int d=starts[i]-starts[i-1];
       if (d>=size+1 && (pitch==0 || d<pitch)) pitch=d;
     }
-    if (pitch<=0) return false;
+    if (pitch<=0) return null;
     int nSlots=0;
     for (int N=5; N<=11; N++) {
       bool ok=true; int matched=0;
@@ -380,7 +397,12 @@ public class F17 {
       }
       if (ok && N-matched<=1) nSlots=N;
     }
-    if (nSlots<2 || nSlots<=5) return false;
+    if (nSlots<2 || nSlots<=5) return null;
+    return new int[]{nSlots,size,pitch,bestY};
+  }
+  public static bool SkillDim(Bitmap b) {
+    int[] g=BarGeom(b); if (g==null) return false;
+    int W=b.Width, nSlots=g[0], size=g[1], pitch=g[2], bestY=g[3];
     int inset=Math.Max(2,size/8);
     for (int slot=2; slot<=nSlots-4; slot++) {
       double cx=(W-1)/2.0+(slot-(nSlots+1)/2.0)*pitch;
@@ -388,7 +410,7 @@ public class F17 {
       int n=0, bright=0; long sum=0;
       for (int y=bestY+inset; y<bestY+size-inset; y++)
         for (int x=x0+inset; x<x0+size-inset; x++) {
-          if (!In(b,x,y) || y>=H) continue;
+          if (!In(b,x,y)) continue;
           Color c=b.GetPixel(x,y);
           int mx=Math.Max(c.R,Math.Max(c.G,c.B));
           n++; sum += (c.R+c.G+c.B)/3;
@@ -398,6 +420,57 @@ public class F17 {
       if (bright*100 >= n*45 || sum/n >= 95) return false;
     }
     return true;
+  }
+  // Highlight border colors of the selected slot (blue/white/cyan frame).
+  static bool Hl(Color c) {
+    return c.B>=175 && c.G>=150 && c.B>=c.R-12 && c.G>=c.R-8 && c.G+c.B>=360;
+  }
+  // Highlighted command-bar slot: {selected 1..N or 0, slot count N}.
+  // The selected box has a bright cyan/white border drawn around the slot
+  // (about 1 px outside the tan box, shifted up ~12 % of its size) while every
+  // other box has the tan border (max 168). Score the four sides separately and
+  // take the weakest: random blue sky/digimon behind the bar can light one or
+  // two sides of a wrong slot, but never all four sides of the same box.
+  public static int[] BarSel(Bitmap b) {
+    int[] none=new int[]{0,0};
+    int[] g=BarGeom(b); if (g==null) return none;
+    int W=b.Width, nSlots=g[0], size=g[1], pitch=g[2], boxY=g[3];
+    int up=(int)Math.Round(size*0.12);
+    int yT=boxY-up, yB=boxY+size-3;
+    int best=0, bestScore=0;
+    for (int slot=1; slot<=nSlots; slot++) {
+      double cx=(W-1)/2.0+(slot-(nSlots+1)/2.0)*pitch;
+      int x0=(int)Math.Round(cx-size/2.0);
+      int[] tot=new int[4]; int[] hit=new int[4];
+      for (int yy=yT-1; yy<=yT+2; yy++)
+        for (int xx=x0; xx<x0+size; xx++) {
+          if (!In(b,xx,yy)) continue; tot[0]++;
+          if (Hl(b.GetPixel(xx,yy))) hit[0]++;
+        }
+      for (int yy=yB-1; yy<=yB+2; yy++)
+        for (int xx=x0; xx<x0+size; xx++) {
+          if (!In(b,xx,yy)) continue; tot[1]++;
+          if (Hl(b.GetPixel(xx,yy))) hit[1]++;
+        }
+      for (int xx=x0-2; xx<=x0+1; xx++)
+        for (int yy=yT; yy<=yB; yy++) {
+          if (!In(b,xx,yy)) continue; tot[2]++;
+          if (Hl(b.GetPixel(xx,yy))) hit[2]++;
+        }
+      for (int xx=x0+size-2; xx<=x0+size+1; xx++)
+        for (int yy=yT; yy<=yB; yy++) {
+          if (!In(b,xx,yy)) continue; tot[3]++;
+          if (Hl(b.GetPixel(xx,yy))) hit[3]++;
+        }
+      int score=100;
+      for (int s=0; s<4; s++) {
+        int f = tot[s]==0 ? 0 : hit[s]*100/tot[s];
+        if (f<score) score=f;
+      }
+      if (score>bestScore) { bestScore=score; best=slot; }
+    }
+    if (bestScore<30) best=0;
+    return new int[]{best,nSlots};
   }
   public static int ContentBottom(Bitmap b) {
     for (int y=b.Height-1; y>=0; y--) {
@@ -1037,8 +1110,8 @@ public class F17 {
 
 if ($Probe -ne "") {
   $ProbeList = @($Probe -split ',' | Where-Object { $_ })
-  "{0,-18} {1,-10} {2,4} {3,4} {4,4} {5,5} {6,5} {7,5} {8,5} {9,4} {10,4} {11,4} {12,4}" -f `
-    "file","size","cb","hp","ds","r","bar","map","invPct","inv","win","dia","sdim"
+  "{0,-18} {1,-10} {2,4} {3,4} {4,4} {5,5} {6,5} {7,5} {8,5} {9,4} {10,4} {11,4} {12,4} {13,4} {14,3}" -f `
+    "file","size","cb","hp","ds","r","bar","map","invPct","inv","win","dia","sdim","bsel","n"
   foreach ($f in $ProbeList) {
     if (-not (Test-Path $f)) { "$f missing"; continue }
     $b = [System.Drawing.Bitmap]::FromFile((Resolve-Path $f))
@@ -1051,9 +1124,10 @@ if ($Probe -ne "") {
     [F17]::Prepare($b)
     $hd = [F17]::HpDs($b)
     $pl = [F17]::Plate($b)
-    "{0,-18} {1,-10} {2,4} {3,4} {4,4} {5,5} {6,5} {7,5} {8,5} {9,4} {10,4} {11,4} {12,4}" -f `
+    $bs = [F17]::BarSel($b)
+    "{0,-18} {1,-10} {2,4} {3,4} {4,4} {5,5} {6,5} {7,5} {8,5} {9,4} {10,4} {11,4} {12,4} {13,4} {14,3}" -f `
       (Split-Path $f -Leaf),"$($b.Width)x$($b.Height)",[F17]::CB,$hd[0],$hd[1],$pl[1],`
-      [F17]::BarWhite($b),[F17]::MapHeader($b),[F17]::InvPct($b),[F17]::InvTitle($b),[F17]::WinTitle($b),[F17]::DialogWhite($b),[F17]::SkillDim($b)
+      [F17]::BarWhite($b),[F17]::MapHeader($b),[F17]::InvPct($b),[F17]::InvTitle($b),[F17]::WinTitle($b),[F17]::DialogWhite($b),[F17]::SkillDim($b),$bs[0],$bs[1]
     if ($Fish) { $fs = [F17]::FishScan($b); "   FISH " + ($fs -join '|') }
     $b.Dispose()
   }
@@ -1247,6 +1321,46 @@ function Cap { param($hwnd)
 # bag itself, and Esc is what the bag's own hint row offers ("Esc kembali" /
 # "Esc tutup") for the "PAKAI KE SIAPA?" dialog, so all three are cycled until
 # the HUD is readable again.
+function GetBarSel {
+  param($hwnd)
+  $c = Cap $hwnd
+  if ($null -eq $c) { return @(0,0) }
+  $bs = [F17]::BarSel($c)
+  $c.Dispose()
+  return $bs
+}
+
+# Move the command cursor to a wanted slot by reading the highlighted border
+# after every key. Left is never sent on slot 1 (it wraps to the last slot /
+# Kabur) and Right stops at the target skill slot, so a refused skill or an
+# empty DS pool can only walk left toward slot 1, never into Tukar/devolve/Kabur.
+function MoveBarTo {
+  param($hwnd, [int]$target, [int]$nSlots, [int]$cur)
+  if ($target -lt 1 -or $nSlots -lt 2) { return 0 }
+  if ($target -gt $nSlots) { $target = $nSlots }
+  for ($step = 0; $step -lt 12; $step++) {
+    if ($cur -eq $target) { return $cur }
+    if ($cur -lt 1) { return 0 }
+    $before = $cur
+    $left = ($cur -gt $target)
+    $vk = if ($left) { 0x25 } else { 0x27 }
+    $sc = if ($left) { 0x4B } else { 0x4D }
+    [F17]::Key($hwnd, $vk, $sc, $true)
+    $moved = $false
+    for ($w = 0; $w -lt 4; $w++) {
+      Start-Sleep -Milliseconds 140
+      $bs = GetBarSel $hwnd
+      if ($bs[1] -gt 0) { $nSlots = $bs[1] }
+      $cur = $bs[0]
+      if ($cur -ge 1 -and $cur -ne $before) { $moved = $true; break }
+    }
+    # A stale capture must not make the next loop press the same key again and
+    # overshoot the target; abort this turn without Z and re-read next frame.
+    if (-not $moved) { return 0 }
+  }
+  return 0
+}
+
 function CloseBag {
   for ($i = 0; $i -lt 6; $i++) {
     $c = Cap $h
@@ -1390,6 +1504,8 @@ while ((Get-Date) -lt $deadline) {
     if ($fbar[0] -eq 0) { $fscan = [F17]::FishScan($img) }
   }
   $sdim = [F17]::SkillDim($img)
+  $bs0 = [F17]::BarSel($img)
+  $barSel = $bs0[0]; $barN = $bs0[1]
   $img.Dispose()
 
   # A real turn also lights the hint row under the bar (measured 888..1250 at
@@ -2126,17 +2242,19 @@ while ((Get-Date) -lt $deadline) {
       # still run: a Kabur attempt that lands on a skill sub-menu leaves the
       # same wedge and needs the Left rung.
       $stuckStage = 2
-      [F17]::Key($h, 0x58, 0x2D, $false)
-      Start-Sleep -Milliseconds 260
-      for ($i = 0; $i -lt 6; $i++) {
-        [F17]::Key($h, 0x27, 0x4D, $true)
-        Start-Sleep -Milliseconds 200
+      # Walk to the last slot (Kabur) by its highlighted border instead of
+      # assuming six Rights from slot 1: a 9-slot bar needs eight and a parked
+      # cursor made the old fixed count land on devolve/Tukar.
+      $kbs = GetBarSel $h
+      $kSel = 0
+      if ($kbs[1] -ge 2) { $kSel = MoveBarTo $h $kbs[1] $kbs[1] $kbs[0] }
+      if ($kSel -eq $kbs[1] -and $kSel -ge 2) {
+        [F17]::Key($h, 0x5A, 0x2C, $false)
+        Start-Sleep -Milliseconds 1200
+        Confirm $h 3
       }
-      [F17]::Key($h, 0x5A, 0x2C, $false)
-      Start-Sleep -Milliseconds 1200
-      Confirm $h 3
-      "$ts,stuck_kabur,$hp,$ds,$r,no change for $frozen s" | Add-Content $LogPath
-      "$ts STUCK ${frozen}s frozen -> Kabur"
+      "$ts,stuck_kabur,$hp,$ds,$r,no change for $frozen s sel=$kSel/$($kbs[1])" | Add-Content $LogPath
+      "$ts STUCK ${frozen}s frozen -> Kabur sel=$kSel/$($kbs[1])"
       continue
     }
     if ($rung -eq 3) {
@@ -2146,15 +2264,21 @@ while ((Get-Date) -lt $deadline) {
       # cursor never returns to Serang. GuSlinger live 10:18:51..10:21:40 logged
       # 43 basic rows at hp=18 ds=1 e=0 and flush/kabur/panel all failed; one
       # Left moved the cursor to "Serang" and Z landed 3605 damage on that same
-      # frame. Left is safe on the main bar: it only moves the highlight, and Z
-      # then confirms whatever is under it (Serang or Kabur, both harmless here).
+      # frame. Never send Left blind here: on slot 1 it wraps to the last slot
+      # (Kabur). X cancels the target prompt, then the highlight is read and the
+      # cursor walked to slot 1 only when the bar is readable.
       $stuckStage = 3
-      [F17]::Key($h, 0x25, 0x4B, $true)
-      Start-Sleep -Milliseconds 300
-      [F17]::Key($h, 0x5A, 0x2C, $false)
-      "$ts,stuck_left,$hp,$ds,$r,no change for $frozen s -> Left + Z" | Add-Content $LogPath
-      "$ts STUCK ${frozen}s frozen -> Left (Serang) + Z"
-      Start-Sleep -Milliseconds 900
+      [F17]::Key($h, 0x58, 0x2D, $false)
+      Start-Sleep -Milliseconds 250
+      $ls = GetBarSel $h
+      $lSel = 0
+      if ($ls[1] -ge 2) { $lSel = MoveBarTo $h 1 $ls[1] $ls[0] }
+      if ($lSel -eq 1) {
+        [F17]::Key($h, 0x5A, 0x2C, $false)
+        Start-Sleep -Milliseconds 900
+      }
+      "$ts,stuck_left,$hp,$ds,$r,no change for $frozen s -> X, slot 1 sel=$lSel/$($ls[1]) + Z" | Add-Content $LogPath
+      "$ts STUCK ${frozen}s frozen -> X + slot 1 (Serang) sel=$lSel/$($ls[1]) + Z"
       continue
     }
     if ($rung -eq 4) {
@@ -2208,8 +2332,8 @@ while ((Get-Date) -lt $deadline) {
 
   # Critical HP: leave the fight instead of losing a digimon. A death costs BIT
   # and swaps in the next digimon, so fleeing is always the cheaper outcome.
-  # From slot 1 exactly six Right presses reach Kabur (slot 7); the wrap can
-  # only land on slot 6 (Item), and the next turn's X recovers from that.
+  # Kabur is the last slot (7 on a 7-slot bar, 9 on a 9-slot bar); MoveBarTo
+  # walks there by the highlighted border and never wraps past the ends.
   #
   # A failed flee does not end the battle: the client shows "gagal kabur!" and
   # the next turn still offers the command bar (GuSlinger live 10:06:00, banner
@@ -2232,20 +2356,20 @@ while ((Get-Date) -lt $deadline) {
     $fledThisBattle = $true
     $fleeAt = Get-Date
     $fleeTries++
-    [F17]::Key($h, 0x58, 0x2D, $false)
-    Start-Sleep -Milliseconds 260
-    for ($i = 0; $i -lt 6; $i++) {
-      [F17]::Key($h, 0x27, 0x4D, $true)
-      Start-Sleep -Milliseconds 200
+    $fbs = GetBarSel $h
+    $fN = $fbs[1]
+    $fSel = 0
+    if ($fN -ge 2) { $fSel = MoveBarTo $h $fN $fN $fbs[0] }
+    if ($fSel -eq $fN -and $fSel -ge 2) {
+      [F17]::Key($h, 0x5A, 0x2C, $false)
+      Start-Sleep -Milliseconds 1200
+      # Some battles ask "run away?" first; a second Z confirms it.
+      $c = Cap $h
+      if ($null -ne $c) { $p = [F17]::Plate($c); $c.Dispose()
+        if ($p[1] -gt 0) { [F17]::Key($h, 0x5A, 0x2C, $false); Start-Sleep -Milliseconds 900 } }
     }
-    [F17]::Key($h, 0x5A, 0x2C, $false)
-    Start-Sleep -Milliseconds 1200
-    # Some battles ask "run away?" first; a second Z confirms it.
-    $c = Cap $h
-    if ($null -ne $c) { $p = [F17]::Plate($c); $c.Dispose()
-      if ($p[1] -gt 0) { [F17]::Key($h, 0x5A, 0x2C, $false); Start-Sleep -Milliseconds 900 } }
-    "$ts,flee,$hp,$ds,-,hp below $FleeBelow try=$fleeTries" | Add-Content $LogPath
-    "$ts FLEE hp=$hp% (below $FleeBelow%, try $fleeTries)"
+    "$ts,flee,$hp,$ds,-,hp below $FleeBelow try=$fleeTries sel=$fSel/$fN" | Add-Content $LogPath
+    "$ts FLEE hp=$hp% (below $FleeBelow%, try $fleeTries) sel=$fSel/$fN"
     continue
   }
   # One low read may be a hit flash (live 08:03:48: hp=12 on a party at 82%);
@@ -2295,16 +2419,19 @@ while ((Get-Date) -lt $deadline) {
     }
   }
 
-  # Slot selection by counting, not by matching label widths: X returns the
-  # cursor to slot 1 (verified at both sizes), and from slot 1 at most two
-  # Right presses are needed for the three attacks we use. Reaching Tukar or
-  # Kabur would take six, so no wrap can ever land on them and no width
-  # comparison (which jitters by up to 8 px between frames) is needed.
-  [F17]::Key($h, 0x58, 0x2D, $false)
-  Start-Sleep -Milliseconds 260
-  for ($i = 1; $i -lt $want; $i++) {
-    [F17]::Key($h, 0x27, 0x4D, $true)
-    Start-Sleep -Milliseconds 240
+  # Slot selection by reading the highlighted border, not by resetting with X
+  # and counting Rights. On a refused skill (empty DS) X did not return the
+  # parked cursor to slot 1: each new turn's X + Right count then walked two
+  # slots right into devolve (portrait), Tukar and finally Kabur. Now the cursor
+  # walks one step toward $want, Left while it is right of the target and Right
+  # only inside the skill zone; slot 1 is a hard stop before Left's wrap.
+  $nSkillSlots = if ($barN -gt 0) { [Math]::Max(1, $barN - 4) } else { 0 }
+  if ($nSkillSlots -gt 0 -and $want -gt $nSkillSlots) { $want = $nSkillSlots }
+  $selNow = MoveBarTo $h $want $barN $barSel
+  if ($selNow -ne $want) {
+    "$ts,bar_unread,$hp,$ds,$want,sel=$barSel n=$barN -> no Z" | Add-Content $LogPath
+    Start-Sleep -Milliseconds 350
+    continue
   }
   # Confirm the turn with Z. Tested live on the same command bar: a bare '2'
   # (the hint row's "2/Enter confirm") left the Run command waiting and the next
@@ -2386,8 +2513,8 @@ while ((Get-Date) -lt $deadline) {
   }
   $kind = switch ($want) { 1 { "basic" } 2 { "HammerPunch" } 3 { "VBreath" } default { "?" } }
   $silentTag = if ($silent) { " silent=1" } else { "" }
-  "$ts,$kind,$hp,$ds,$want,hp2=$hp2 ds2=$ds2 e=$eHp2 r=$r gold=$($gold[0])$silentTag" | Add-Content $LogPath
-  "$ts $kind hp=$hp% ds=$ds slot=$want -> hp2=$hp2 ds2=$ds2 ehp=$eHp2$silentTag"
+  "$ts,$kind,$hp,$ds,$want,hp2=$hp2 ds2=$ds2 e=$eHp2 r=$r gold=$($gold[0]) sel=$selNow/$barN$silentTag" | Add-Content $LogPath
+  "$ts $kind hp=$hp% ds=$ds slot=$want sel=$selNow/$barN -> hp2=$hp2 ds2=$ds2 ehp=$eHp2$silentTag"
 }
 
 "done ver=$BotVersion window=${w0}px basic_actions=$basics skill_fired=$skillFired skill_fallback=$skillNotfound heals=$heals heal_failed=$healFails unknown_screens=$unknown min_hp=$minHp field_walks=$walks fish_casts=$fishCasts fish_reels=$fishReels"

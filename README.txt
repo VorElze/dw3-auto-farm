@@ -38,6 +38,12 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.41: saat DS habis atau skill ditolak, kursor bar aksi dibaca dari
+      bingkai sorot cyan/putih lalu digeser per langkah ke kiri melewati
+      skill sampai serangan biasa (slot 1). Left tidak pernah dikirim dari
+      slot 1, jadi kursor tidak membungkus ke Tukar/devolve/Kabur. Geometri
+      bar memakai toleransi tan ketat agar latar gurun tidak dikira bar.
+      Berlaku di battle farm dan mancing.
       v2.40: saat partner kena Bisu/silence, slot skill di bar aksi
       terbaca redup (7 atau 9 slot) dan bot hanya memakai serangan biasa:
       tidak menggeser atau mengulang skill, tidak devolve, dan frame
@@ -532,30 +538,28 @@ SYARAT
     digimon berganti-ganti tanpa kendali. Tutup dulu jendela bot lama.
 
 YANG DILAKUKAN BOT
-  - Field (bar perintah tidak ada): tap pendek W,S,A,D masing-masing
-    150 ms (bisa disetel -StepMs 40..400). Urutannya W->S->A->D jadi
-    tiap tap dibalas arah lawannya: karakter bergoyang di tempat,
-    maksimal ~1 langkah dari titik start, tidak masuk portal.
+  - Field (bar perintah tidak ada): tap pendek A,D bergantian
+    masing-masing 150 ms (bisa disetel -StepMs 40..400). Karakter
+    bergoyang di tempat, tetap di posisi awal, tanpa W/S.
   - Battle (bar perintah ada): tiap giliran HP/DS dibaca dulu, baru
     memilih aksi:
+      * partner Bisu/silence (slot skill redup) -> Serang (basic).
       * HP di bawah batas aman -> basic saja (biar selamat tanpa DS).
-      * DS >= 20% -> V-Breath Arrow (45 DS).
-      * DS >= 10% -> Hammer Punch (25 DS).
-      * selain itu -> Serang (basic).
-    Pemilihan slot dengan MENGHITUNG, bukan mencocokkan lebar teks:
-    X mengembalikan kursor ke slot 1, lalu paling banyak dua kali Right
-    untuk mencapai skill. Tukar/Kabur baru tercapai setelah enam Right,
-    jadi tidak mungkin kepilih. Tombol Left TIDAK PERNAH ditekan:
-    dari slot 1, Left membungkus langsung ke Kabur (itu penyebab bot
-    lama kabur dari pertarungan).
+      * skill terkuat yang DS-nya cukup -> V-Breath / Hammer Punch.
+      * DS tidak cukup / skill ditolak -> geser ke kiri ke skill
+        berikutnya, lalu Serang (basic) kalau semua tidak bisa.
+    Pemilihan slot dengan membaca bingkai sorot slot (cyan/putih),
+    bukan menghitung lebar teks: kursor digeser satu langkah Left ke
+    slot tujuan; Left tidak pernah dikirim saat sudah di slot 1.
+    Tukar/devolve/Kabur tidak pernah dipilih oleh logika giliran.
   - HP < 55% di luar battle: I (tas) -> Z (pilih Power Charge) ->
-    Z (pakai ke digimon utama) -> X/I sampai tas tertutup. HP sesudah
-    dibaca ulang beberapa kali (bar bisa telat satu-dua frame).
-    Terbukti +500 HP.
-  - HP < 30% DI DALAM battle: bot kabur (X, 6x Right, Z) alih-alih
-    melanjutkan. Mati dikenai biaya BIT dan memaksa ganti digimon,
-    jadi kabur selalu lebih murah. Terbukti jalan di uji 14:59
-    (HP 20% -> keluar battle -> memancing lagi).
+    Z (pakai ke semua digimon yang belum hijau) -> X/I sampai tas
+    tertutup. HP sesudah dibaca ulang beberapa kali (bar bisa telat
+    satu-dua frame). Terbukti +500 HP.
+  - HP < 30% DI DALAM battle: bot kabur (kursor digeser ke slot
+    terakhir Kabur, Z) alih-alih melanjutkan. Mati dikenai biaya BIT
+    dan memaksa ganti digimon, jadi kabur selalu lebih murah. Terbukti
+    jalan di uji 14:59 (HP 20% -> keluar battle -> memancing lagi).
   - Panel MENANG / level-up: Z untuk lanjut.
   - Layar tak dikenal (tas/dialog/panel): tombol diputar X, I, X, Z.
     X membatalkan dialog, I menutup tas, dan Z selalu didahului X
