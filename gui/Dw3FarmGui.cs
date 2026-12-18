@@ -123,6 +123,36 @@ namespace Dw3FarmGui
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")]
+    static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+    [DllImport("user32.dll")]
+    static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    const int HotKeyId = 0x7A39;
+    const int WM_HOTKEY = 0x0312;
+    const uint VK_F9 = 0x78;
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+      base.OnHandleCreated(e);
+      try { RegisterHotKey(Handle, HotKeyId, 0, VK_F9); } catch { }
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+      try { UnregisterHotKey(Handle, HotKeyId); } catch { }
+      base.OnHandleDestroyed(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+      if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HotKeyId)
+      {
+        if (!confirmClose) Toggle();
+        return;
+      }
+      base.WndProc(ref m);
+    }
+
+    [DllImport("user32.dll")]
     static extern bool IsWindowVisible(IntPtr h);
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
@@ -283,6 +313,7 @@ namespace Dw3FarmGui
         if (keyData == Keys.Escape) { confirmClose = false; Invalidate(); return true; }
         return true;
       }
+      if (keyData == Keys.F9) { if (!confirmClose) Toggle(); return true; }
       if (keyData == Keys.Enter) { Toggle(); return true; }
       if (keyData == Keys.Escape) { RequestClose(); return true; }
       if (keyData == Keys.D1 || keyData == Keys.NumPad1) { if (!running) { fish = false; SaveSettings(); Invalidate(); } return true; }
@@ -1039,7 +1070,7 @@ namespace Dw3FarmGui
 
       string sub = running
         ? "PID " + bot.Id + "  \u00B7  " + Path.GetFileName(logPath)
-        : "tekan MULAI atau ENTER untuk menjalankan bot";
+        : "tekan MULAI atau F9 / ENTER untuk menjalankan bot";
       Txt(g, sub, fBody, running ? Muted : Color.FromArgb(150, Muted), RStatus.X + 44, RStatus.Y + 55);
 
       if (running)
@@ -1228,8 +1259,8 @@ namespace Dw3FarmGui
         TxtR(g, minutes + "m", fMono, Color.FromArgb(running ? 130 : 150, fg), r.Right - 18, cy - 8);
 
       string hint = notice.Length > 0 ? notice
-        : running ? "ENTER hentikan bot    \u00B7    ESC keluar"
-        : "ENTER mulai / stop    \u00B7    1 / 2 ganti mode    \u00B7    ESC keluar";
+        : running ? "F9 / ENTER hentikan bot    \u00B7    ESC keluar"
+        : "F9 / ENTER mulai / stop    \u00B7    1 / 2 mode    \u00B7    ESC keluar";
       TxtC(g, hint, fBody, notice.Length > 0 ? Red : MutedDim,
             new RectangleF(22, 441, 392, 14), 0);
     }
@@ -1340,7 +1371,7 @@ namespace Dw3FarmGui
 
       TxtT(g, "DW3 AUTO FARM", fTag, Color.FromArgb(150, Muted), 22, 478, 1.2f);
       float fw = TrackWidth(g, "DW3 AUTO FARM", fTag, 1.2f);
-      TxtT(g, "GUI v2.36", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
+      TxtT(g, "GUI v2.37", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
 
       if (lastEvent.Length > 0)
       {
