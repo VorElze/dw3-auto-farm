@@ -38,6 +38,9 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.38: baris HP merah (HP rendah) di daftar PAKAI KE SIAPA? ikut
+      dibaca, jadi semua digimon yang belum hijau diheal sampai penuh;
+      satu baris bermasalah tidak lagi menghentikan baris lain.
       v2.6: layar MENANG!/level-up langsung ditutup (X, Z, X, I),
       tidak lagi tertahan puluhan detik di tampilan selesai.
       v2.10: berhenti macet berjam-jam di layar mati. Nama map di sudut

@@ -213,7 +213,7 @@ $ErrorActionPreference = "Stop"
 # sesudah minum dibaca 6x selama 4 detik, dan noop hanya menjeda heal 5 menit
 # (bukan mematikannya untuk sisa run). Tas membuktikan biayanya: Super Charge
 # 110 -> 90 dalam satu jam uji.
-$BotVersion = "2.36"
+$BotVersion = "2.38"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -628,13 +628,15 @@ public class F17 {
       ink[yy]=new bool[nX];
       for (int xx=0; xx<nX; xx++) {
         Color c=b.GetPixel(x0+xx,y0+yy);
-        // Unselected rows print HP in green (110,230,154). The highlighted row
-        // (the one the cursor sits on, which is exactly the damaged digimon the
-        // bot must heal) prints HP in yellow (255,216,74) - live 11:31: Gui
-        // ilmon 2620/5816 was skipped as "no band", so spent=0 and the lead
-        // stayed yellow. Match both colours.
+        // The HP numbers print in three colours: green (110,230,154) for a
+        // healthy row, yellow (255,216,74) for a damaged one, red (255,100,100)
+        // when the row is low (live 18 Dec 09:17: V-mon 892/7286 was red). The
+        // highlighted row can be yellow or red too. Missing red dropped that
+        // row from the list, shifted every index below it, and left the other
+        // damaged digimon unhealed.
         bool g=(c.G>=190 && c.R<=150 && (c.G-c.R)>=70 && c.B>=70)
-            || (c.R>=230 && c.G>=190 && c.B>=40 && c.B<=130);
+            || (c.R>=230 && c.G>=190 && c.B>=40 && c.B<=130)
+            || (c.R>=230 && c.G>=60 && c.G<=160 && c.B>=60 && c.B<=170);
         ink[yy][xx]=g; if(g) cnt[yy]++;
       }
     }
@@ -1665,8 +1667,8 @@ while ((Get-Date) -lt $deadline) {
           $c.Dispose()
           if ($dlg -ge 90 -and $st0.Count -gt 0) {
             $usedList = $true
-            $curRow = 0; $noop = $false
-            for ($ri = 0; $ri -lt $st0.Count -and -not $noop; $ri++) {
+            $curRow = 0; $listAlive = $true
+            for ($ri = 0; $ri -lt $st0.Count -and $listAlive; $ri++) {
               while ($curRow -lt $ri) {
                 [F17]::Key($h, 0x28, 0x50, $true)
                 Start-Sleep -Milliseconds 200
@@ -1680,14 +1682,14 @@ while ((Get-Date) -lt $deadline) {
                 Start-Sleep -Milliseconds 950
                 $spent++
                 $c = Cap $h
-                if ($null -eq $c) { $noop = $true; break }
+                if ($null -eq $c) { $listAlive = $false; break }
                 $st1 = @()
                 foreach ($v in @([F17]::HealState($c))) { $st1 += [long]$v }
                 $c.Dispose()
-                if ($st1.Count -le $ri) { $noop = $true; break }
+                if ($st1.Count -le $ri) { $listAlive = $false; break }
                 $ns = $st1[$ri] -band 3
                 if ($ns -eq 0) { $rowsDone++; $st0 = $st1; break }
-                if ($ns -eq 2 -or (($st1[$ri] -shr 2) -eq $sigBefore)) { $noop = $true; break }
+                if ($ns -eq 2 -or (($st1[$ri] -shr 2) -eq $sigBefore)) { break }
                 $st0 = $st1
               }
             }
