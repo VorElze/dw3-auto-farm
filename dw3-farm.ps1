@@ -213,7 +213,15 @@ $ErrorActionPreference = "Stop"
 # sesudah minum dibaca 6x selama 4 detik, dan noop hanya menjeda heal 5 menit
 # (bukan mematikannya untuk sisa run). Tas membuktikan biayanya: Super Charge
 # 110 -> 90 dalam satu jam uji.
-$BotVersion = "2.39"
+# v2.40 = partner yang kena Bisu/silence tidak lagi memutar tangga skill
+# sampai macet. Bar aksi menggambar slot skill 2-3 gelap (rata-rata 46-54,
+# 97-99 % piksel gelap) sementara slot 1 basic tetap terang; detektor baru
+# SkillDim membaca dua slot itu dan memaksa basic attack saja, tanpa retry,
+# skill_shift, re-probe, atau Tukar/devolve, lalu skill kembali normal begitu
+# ikon menyala lagi. Frame yang benar-benar gelap (Bright < 12) setelah 2,4 dtk
+# juga mengirim basic X+Z alih-alih hanya menunggu. Berlaku di battle farm dan
+# -Fish karena keduanya memakai battle loop yang sama.
+$BotVersion = "2.40"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -309,6 +317,87 @@ public class F17 {
       Color c=b.GetPixel(x,y); sum += (c.R+c.G+c.B)/3; n++;
     }
     return n==0?0:sum/n;
+  }
+  // Skill slots of the bottom action bar. A silenced ("Bisu") partner has every
+  // skill icon greyed: measured 18 Dec 2026 at 866x637 (Screenshot 103419/103429)
+  // and 1025x672 (dw3-live2): mean 31-92, 65-99 % dark pixels and 0-34 % bright,
+  // while a normal battle bar reads mean 97-168 and 55-100 % bright. Slot 1
+  // (basic fist) stays lit. Slot count varies with the digimon (7 boxes / 2
+  // skills, 9 boxes / 4 skills) and the bar is centred, so the boxes, pitch and
+  // count are read from the tan frame row instead of hardcoded coordinates.
+  public static bool SkillDim(Bitmap b) {
+    int W=b.Width, H=b.Height, cb=CB; if (cb<=0) return false;
+    int minLen=Math.Max(8,(int)(0.025*cb)), maxLen=(int)(0.085*cb);
+    int ya=(int)(0.86*cb), yb=Math.Min(H-1,(int)(0.955*cb));
+    int bestY=-1, bestN=0;
+    var best=new System.Collections.Generic.List<int[]>();
+    for (int y=ya; y<=yb; y++) {
+      var runs=new System.Collections.Generic.List<int[]>();
+      int s=-1;
+      for (int x=0; x<W; x++) {
+        Color c=b.GetPixel(x,y);
+        bool hit=Math.Abs(c.R-168)<=45 && Math.Abs(c.G-122)<=45 && Math.Abs(c.B-96)<=45;
+        if (hit) { if (s<0) s=x; }
+        else if (s>=0) {
+          int len=x-s;
+          if (len>=minLen && len<=maxLen) runs.Add(new int[]{s,x-1});
+          s=-1;
+        }
+      }
+      if (s>=0) { int len=W-s; if (len>=minLen && len<=maxLen) runs.Add(new int[]{s,W-1}); }
+      if (runs.Count>bestN) { bestN=runs.Count; best=runs; bestY=y; }
+    }
+    if (best.Count<2) return false;
+    var lens=new System.Collections.Generic.List<int>();
+    foreach (int[] r in best) lens.Add(r[1]-r[0]+1);
+    lens.Sort();
+    int size=lens[lens.Count/2];
+    var use=new System.Collections.Generic.List<int[]>();
+    foreach (int[] r in best) if (Math.Abs((r[1]-r[0]+1)-size)<=Math.Max(2,size/5)) use.Add(r);
+    if (use.Count<2) return false;
+    var starts=new System.Collections.Generic.List<int>();
+    var centers=new System.Collections.Generic.List<double>();
+    foreach (int[] r in use) { starts.Add(r[0]); centers.Add((r[0]+r[1])/2.0); }
+    int pitch=0;
+    for (int i=1; i<starts.Count; i++) {
+      int d=starts[i]-starts[i-1];
+      if (d>=size+1 && (pitch==0 || d<pitch)) pitch=d;
+    }
+    if (pitch<=0) return false;
+    int nSlots=0;
+    for (int N=5; N<=11; N++) {
+      bool ok=true; int matched=0;
+      var seen=new bool[N];
+      foreach (double c in centers) {
+        int bj=-1; double bd=1e9;
+        for (int j=0; j<N; j++) {
+          double pc=(W-1)/2.0+(j+1-(N+1)/2.0)*pitch;
+          double dd=Math.Abs(pc-c);
+          if (dd<bd) { bd=dd; bj=j; }
+        }
+        if (bd>Math.Max(3,pitch*0.3)) { ok=false; break; }
+        if (!seen[bj]) { seen[bj]=true; matched++; }
+      }
+      if (ok && N-matched<=1) nSlots=N;
+    }
+    if (nSlots<2 || nSlots<=5) return false;
+    int inset=Math.Max(2,size/8);
+    for (int slot=2; slot<=nSlots-4; slot++) {
+      double cx=(W-1)/2.0+(slot-(nSlots+1)/2.0)*pitch;
+      int x0=(int)Math.Round(cx-size/2.0);
+      int n=0, bright=0; long sum=0;
+      for (int y=bestY+inset; y<bestY+size-inset; y++)
+        for (int x=x0+inset; x<x0+size-inset; x++) {
+          if (!In(b,x,y) || y>=H) continue;
+          Color c=b.GetPixel(x,y);
+          int mx=Math.Max(c.R,Math.Max(c.G,c.B));
+          n++; sum += (c.R+c.G+c.B)/3;
+          if (mx>140) bright++;
+        }
+      if (n==0) return false;
+      if (bright*100 >= n*45 || sum/n >= 95) return false;
+    }
+    return true;
   }
   public static int ContentBottom(Bitmap b) {
     for (int y=b.Height-1; y>=0; y--) {
@@ -948,8 +1037,8 @@ public class F17 {
 
 if ($Probe -ne "") {
   $ProbeList = @($Probe -split ',' | Where-Object { $_ })
-  "{0,-18} {1,-10} {2,4} {3,4} {4,4} {5,5} {6,5} {7,5} {8,5} {9,4} {10,4} {11,4}" -f `
-    "file","size","cb","hp","ds","r","bar","map","invPct","inv","win","dia"
+  "{0,-18} {1,-10} {2,4} {3,4} {4,4} {5,5} {6,5} {7,5} {8,5} {9,4} {10,4} {11,4} {12,4}" -f `
+    "file","size","cb","hp","ds","r","bar","map","invPct","inv","win","dia","sdim"
   foreach ($f in $ProbeList) {
     if (-not (Test-Path $f)) { "$f missing"; continue }
     $b = [System.Drawing.Bitmap]::FromFile((Resolve-Path $f))
@@ -962,9 +1051,9 @@ if ($Probe -ne "") {
     [F17]::Prepare($b)
     $hd = [F17]::HpDs($b)
     $pl = [F17]::Plate($b)
-    "{0,-18} {1,-10} {2,4} {3,4} {4,4} {5,5} {6,5} {7,5} {8,5} {9,4} {10,4} {11,4}" -f `
+    "{0,-18} {1,-10} {2,4} {3,4} {4,4} {5,5} {6,5} {7,5} {8,5} {9,4} {10,4} {11,4} {12,4}" -f `
       (Split-Path $f -Leaf),"$($b.Width)x$($b.Height)",[F17]::CB,$hd[0],$hd[1],$pl[1],`
-      [F17]::BarWhite($b),[F17]::MapHeader($b),[F17]::InvPct($b),[F17]::InvTitle($b),[F17]::WinTitle($b),[F17]::DialogWhite($b)
+      [F17]::BarWhite($b),[F17]::MapHeader($b),[F17]::InvPct($b),[F17]::InvTitle($b),[F17]::WinTitle($b),[F17]::DialogWhite($b),[F17]::SkillDim($b)
     if ($Fish) { $fs = [F17]::FishScan($b); "   FISH " + ($fs -join '|') }
     $b.Dispose()
   }
@@ -1051,6 +1140,7 @@ $lastHeal = (Get-Date).AddSeconds(-60)
 $lastPartyCheck = (Get-Date).AddSeconds(-60)
 $logged = $false
 $darkFrames = 0
+$silentOn = $false
 $capFails = 0
 $capAltSeen = $false
 # Last content-bottom that carried a readable party HUD, and the number of
@@ -1206,6 +1296,19 @@ while ((Get-Date) -lt $deadline) {
       $darkFrames++
       if ($darkFrames % 400 -eq 1) { "frame gelap (transisi/loading) - menunggu" }
       Start-Sleep -Milliseconds 120
+      # A fade/loading screen clears in a few hundred ms. If the frame stays
+      # dark for 2.4 s the fight is stuck on a black frame, so send the basic
+      # attack sequence (slot 1 = X then Z) every ~720 ms instead of waiting.
+      if ($darkFrames -ge 20 -and ($darkFrames % 6) -eq 0) {
+        [F17]::Key($h, 0x58, 0x2D, $false)
+        Start-Sleep -Milliseconds 80
+        [F17]::Key($h, 0x5A, 0x2C, $false)
+        if ($darkFrames % 48 -eq 0) {
+          $dts = Get-Date -Format 'HH:mm:ss'
+          "$dts,dark_basic,$hp,$ds,1,frame gelap $($darkFrames) frame -> X + Z basic" | Add-Content $LogPath
+          "$dts DARK frame $($darkFrames) -> basic attack (X + Z)"
+        }
+      }
     }
     continue
   }
@@ -1286,6 +1389,7 @@ while ((Get-Date) -lt $deadline) {
     $fbar = [F17]::FishBar($img)
     if ($fbar[0] -eq 0) { $fscan = [F17]::FishScan($img) }
   }
+  $sdim = [F17]::SkillDim($img)
   $img.Dispose()
 
   # A real turn also lights the hint row under the bar (measured 888..1250 at
@@ -1356,6 +1460,17 @@ while ((Get-Date) -lt $deadline) {
     ($barFrame -or ($goldOk -and $tanL -ge [int](300 * $sx * $sx)) -or
       ($hint -ge 120 -and $hint -le 900 -and $eHud -ge 20) -or
       ($inBattle -and $r -ge 1 -and $r -le 3))
+  # Silenced partner: the command bar is up but skill slots 2-3 are drawn dark.
+  # Basic attack only; skills resume by themselves when the icons light again.
+  $silent = $sdim -and $turnReady
+  if ($silent -and -not $silentOn) {
+    "$ts,silence,$hp,$ds,-,skill slots 2-3 dark -> basic only" | Add-Content $LogPath
+    "$ts SILENCE skill slots dark -> basic attack only"
+  } elseif (-not $silent -and $silentOn) {
+    "$ts,silence_end,$hp,$ds,-,skill slots lit -> skills resume" | Add-Content $LogPath
+    "$ts SILENCE over -> skills resume"
+  }
+  $silentOn = $silent
 
   # The bag wears the MENU panel's clothes: its selected item is the same flat
   # brown bar (run=320) and the "USE ON WHOM?" banner is white text in the
@@ -2157,7 +2272,11 @@ while ((Get-Date) -lt $deadline) {
   }
   $prevDs = $ds
   $want = 1
-  if ($hp -ge 0 -and $hp -lt $SaveDsBelow) {
+  if ($silent) {
+    # Silenced/bisu: never retry or shift the skill ladder, just basic attack.
+    # Reset the ladder so the top skill is tried again as soon as icons light.
+    $skillIdx = 0; $skillMiss = 0; $basicRun = 0
+  } elseif ($hp -ge 0 -and $hp -lt $SaveDsBelow) {
     $want = 1
   } else {
     while ($skillIdx -lt $skillList.Count) {
@@ -2240,7 +2359,7 @@ while ((Get-Date) -lt $deadline) {
     # fight. The first probe comes after 3 basics (~9 s); a probe that proves
     # nothing doubles the wait up to 24, because a devolved digimon never gets
     # those slots back and re-probing it every 3 turns only costs turns.
-    if ($basicRun -ge $probeWait -and $skillIdx -ge $skillList.Count) {
+    if (-not $silent -and $basicRun -ge $probeWait -and $skillIdx -ge $skillList.Count) {
       $skillIdx = 0; $skillMiss = 0; $basicRun = 0
       "$ts,skill_reprobe,$hp,$ds,$want,$probeWait basics in a row r=$r" | Add-Content $LogPath
       "$ts SKILL re-probing slot $($skillList[0].Slot) after $probeWait basics"
@@ -2266,8 +2385,9 @@ while ((Get-Date) -lt $deadline) {
     }
   }
   $kind = switch ($want) { 1 { "basic" } 2 { "HammerPunch" } 3 { "VBreath" } default { "?" } }
-  "$ts,$kind,$hp,$ds,$want,hp2=$hp2 ds2=$ds2 e=$eHp2 r=$r gold=$($gold[0])" | Add-Content $LogPath
-  "$ts $kind hp=$hp% ds=$ds slot=$want -> hp2=$hp2 ds2=$ds2 ehp=$eHp2"
+  $silentTag = if ($silent) { " silent=1" } else { "" }
+  "$ts,$kind,$hp,$ds,$want,hp2=$hp2 ds2=$ds2 e=$eHp2 r=$r gold=$($gold[0])$silentTag" | Add-Content $LogPath
+  "$ts $kind hp=$hp% ds=$ds slot=$want -> hp2=$hp2 ds2=$ds2 ehp=$eHp2$silentTag"
 }
 
 "done ver=$BotVersion window=${w0}px basic_actions=$basics skill_fired=$skillFired skill_fallback=$skillNotfound heals=$heals heal_failed=$healFails unknown_screens=$unknown min_hp=$minHp field_walks=$walks fish_casts=$fishCasts fish_reels=$fishReels"

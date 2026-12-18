@@ -38,6 +38,11 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.40: saat partner kena Bisu/silence, slot skill di bar aksi
+      terbaca redup (7 atau 9 slot) dan bot hanya memakai serangan biasa:
+      tidak menggeser atau mengulang skill, tidak devolve, dan frame
+      gelap ditangani dengan serangan biasa. Skill kembali dipakai
+      begitu slot menyala lagi; berlaku di battle farm dan mancing.
       v2.39: skill tetap dipakai walau bar DS telat tergambar; HP musuh
       yang turun ikut dianggap skill terpakai dan pembacaan diulang,
       jadi partner tidak turun ke serangan biasa padahal DS masih ada.

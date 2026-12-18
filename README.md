@@ -26,8 +26,8 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 
 ## Versi
 
-Versi terbaru dan **stabil** saat ini: **[`v2.39`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.39)** -
-skill tetap dipakai walau bacaan DS telat, heal semua baris HP termasuk baris merah, auto-farm `A`-`D`.
+Versi terbaru dan **stabil** saat ini: **[`v2.40`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.40)** -
+partner yang kena Bisu/silence memakai serangan biasa sampai skill menyala lagi, frame gelap ditangani tanpa devolve, auto-farm `A`-`D`.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
 jadi mudah memastikan file mana yang sedang jalan. Tag `stable` menunjuk rilis
@@ -39,6 +39,7 @@ yang dinyatakan stabil (`git checkout stable`); versi lama bisa diambil dengan
 
 | Versi | Sorotan |
 |---|---|
+| `v2.40` | Partner yang kena Bisu/silence terdeteksi dari slot skill yang redup di bar aksi (7 atau 9 slot): bot hanya menekan serangan biasa, tidak menggeser/mengulang skill, tidak devolve, dan menangani frame gelap dengan serangan biasa. Skill kembali normal setelah slot menyala. |
 | `v2.39` | **Stable.** Skill tidak lagi turun ke serangan biasa saat bacaan DS telat: penurunan HP musuh ikut dihitung sebagai skill terpakai, dan bacaan diulang sampai ~2,5 detik. |
 | `v2.38` | Heal membaca baris HP berwarna merah (HP rendah) di daftar `PAKAI KE SIAPA?`, jadi semua digimon yang belum hijau ikut diheal dan satu baris bermasalah tidak menghentikan baris lain. |
 | `v2.37` | Hotkey global `F9` untuk mulai / hentikan bot, tetap bekerja walau GUI tidak fokus. |
