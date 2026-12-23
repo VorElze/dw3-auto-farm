@@ -26,8 +26,8 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 
 ## Versi
 
-Versi terbaru dan **stabil** saat ini: **[`v2.41`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.41)** -
-saat DS habis atau skill ditolak, kursor bar aksi dibaca dari bingkai sorot dan bergeser ke kiri sampai serangan biasa - tidak pernah ke Tukar/devolve/Kabur; deteksi Bisu tetap basic-only; auto-farm `A`-`D`.
+Versi terbaru dan **stabil** saat ini: **[`v2.42`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.42)** -
+mode **Farming 3Lure**: farm `A`-`D` seperti biasa plus pemakaian otomatis `Triple Lure (1h)` dari inventory hanya saat timer durasi di atas-tengah layar sudah tidak aktif; ikon dicari di grid (posisi bebas) dan judul + keterangan panel kanan dicocokkan sebelum `Z`; timer masih aktif = tas tidak dibuka, kursor kembali ke slot 1, anti-spam.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
 jadi mudah memastikan file mana yang sedang jalan. Tag `stable` menunjuk rilis
@@ -39,7 +39,8 @@ yang dinyatakan stabil (`git checkout stable`); versi lama bisa diambil dengan
 
 | Versi | Sorotan |
 |---|---|
-| `v2.41` | **Stable.** Saat DS habis atau skill ditolak, bot membaca bingkai sorot slot di bar aksi (7 atau 9 slot) lalu menggeser kursor ke kiri melewati skill sampai serangan biasa; tidak pernah mengarah ke Tukar/devolve/Kabur. Geometri bar memakai toleransi tan ketat agar latar gurun tidak dikira bar. Berlaku di battle farm dan mancing. |
+| `v2.42` | **Stable.** Mode **Farming 3Lure**: farm `A`-`D` seperti biasa plus pemakaian otomatis `Triple Lure (1h)` dari inventory hanya saat timer durasi di atas-tengah layar sudah tidak aktif. Selama timer aktif tas tidak dibuka. Ikon Triple Lure dicari di seluruh grid 10x6 (posisinya boleh berubah), sorotan slot dibaca dari bingkai cyan, judul dan keterangan di panel kanan dicocokkan sebelum satu kali `Z`; kursor dikembalikan ke slot 1 sebelum tas ditutup. Jeda 60 detik / 5 menit mencegah spam dan heal tetap aman. Geometri panel tas kini mengikuti ukuran jendela (PrintWindow/BitBlt). |
+| `v2.41` | Saat DS habis atau skill ditolak, bot membaca bingkai sorot slot di bar aksi (7 atau 9 slot) lalu menggeser kursor ke kiri melewati skill sampai serangan biasa; tidak pernah mengarah ke Tukar/devolve/Kabur. Geometri bar memakai toleransi tan ketat agar latar gurun tidak dikira bar. Berlaku di battle farm dan mancing. |
 | `v2.40` | Partner yang kena Bisu/silence terdeteksi dari slot skill yang redup di bar aksi (7 atau 9 slot): bot hanya menekan serangan biasa, tidak menggeser/mengulang skill, tidak devolve, dan menangani frame gelap dengan serangan biasa. Skill kembali normal setelah slot menyala. |
 | `v2.39` | Skill tidak lagi turun ke serangan biasa saat bacaan DS telat: penurunan HP musuh ikut dihitung sebagai skill terpakai, dan bacaan diulang sampai ~2,5 detik. |
 | `v2.38` | Heal membaca baris HP berwarna merah (HP rendah) di daftar `PAKAI KE SIAPA?`, jadi semua digimon yang belum hijau ikut diheal dan satu baris bermasalah tidak menghentikan baris lain. |
@@ -117,11 +118,12 @@ mengikuti bot baris demi baris:
 
 Isinya:
 
-- **MULAI FARM / MULAI MANCING** — satu tombol besar; berubah jadi **HENTIKAN
+- **MULAI FARM / MULAI MANCING / MULAI 3LURE** — satu tombol besar; berubah jadi **HENTIKAN
   BOT** (merah) selama bot jalan, sama seperti menutup jendela bot
 - **F9** — hotkey global mulai / hentikan bot, bekerja walau GUI tidak fokus
   (misalnya saat game aktif). **Enter** juga toggle saat GUI fokus
-- **FARM / MANCING** — pilih mode sebelum start (segmented control)
+- **FARM / MANCING / 3LURE** — pilih mode sebelum start (segmented control,
+  tombol angka `1`/`2`/`3`)
 - **TAP JALAN** — slider 40–400 ms, default 150
 - **DURASI** — stepper menit, `∞` = tanpa batas
 - **LOG AKTIVITAS** — keluaran bot (HP/DS, aksi, battle, heal) plus baris
@@ -191,6 +193,26 @@ Deteksi ikon kail memakai bentuk, bukan posisi: kail dicari di seluruh area
 permainan sebagai gumpalan biru-pucat/putih seukuran ikon (≈63×81 px pada lebar
 1300) yang berisi aksen biru menyala. Sprite digimon biru berukuran jauh lebih
 kecil dan tidak punya aksen itu, jadi tidak salah dikenali.
+
+## Mode Farming 3Lure
+
+Pilih **3LURE** di GUI (atau jalankan `dw3-farm.ps1 -Lure`; `-Lure` diabaikan
+bila `-Fish` dipakai). Bot tetap farm `A`-`D` seperti mode FARM, ditambah
+pemakaian `Triple Lure (1h)` dari inventory:
+
+1. Timer durasi `Triple Lure` di bagian **atas-tengah** layar dibaca tiap frame
+   field. Selama timer masih aktif, tas **tidak dibuka** dan item tidak dipakai.
+2. Dua frame field berturut-turut tanpa timer → tas dibuka, timer dicek ulang
+   dalam bentuk redupnya di bawah panel tas (masih aktif = tas ditutup tanpa `Z`).
+3. Ikon Triple Lure dicari di seluruh grid 10×6 tas, jadi posisinya boleh
+   berubah-ubah. Sorotan slot dibaca dari bingkai cyan, kursor dipindah dengan
+   tombol panah dan diverifikasi tiap langkah.
+4. Sebelum `Z`, judul (`Triple Lure (1 h)`) dan keterangan di panel kanan ikut
+   dicocokkan. Satu `Z` hanya dikirim bila ikon, sorotan, dan panel kanan
+   semuanya cocok.
+5. Kursor dikembalikan ke slot 1 (item HP) lalu tas ditutup; setelah itu timer
+   field dicek dan harus terlihat aktif. Gagal/ragu = jeda 5 menit, salah panel
+   = tanpa `Z`, jadi item tidak di-spam. Item hanya diambil dari inventory.
 
 ## Ukuran jendela (tidak dipatok 1300x815)
 
@@ -279,13 +301,14 @@ langka. Penyembuhan tetap lewat Power Charge di luar battle.
 
 | File | Fungsi |
 |---|---|
-| `dw3-farm-gui.exe` | GUI portable: Mulai Farm/Mancing, Stop, pengaturan tap, aktivitas bot |
+| `dw3-farm-gui.exe` | GUI portable: Mulai Farm/Mancing/3Lure, Stop, pengaturan tap, aktivitas bot |
 | `dw3-farm.ico` | ikon jendela + taskbar (hexagon DW3), ikut ditanam ke exe |
-| `dw3-farm.ps1` | mesin bot (mode farm & mode mancing) |
+| `dw3-farm.ps1` | mesin bot (mode farm, mancing, 3Lure) |
 | `start-farm.cmd` | peluncur farm (klik dua kali = tanpa batas, `start-farm.cmd 120` = 120 menit) |
 | `start-farm-fish.cmd` | peluncur farm + mancing (klik dua kali = tanpa batas) |
 | `logs/farm-*.log` | catatan tiap aksi: waktu, hp, ds, panjang nama aksi, hp/ds sesudah aksi |
 | `logs/fish-*.log` | catatan sama untuk mode mancing |
+| `logs/lure-*.log` | catatan mode 3Lure: `lure_check`, `lure_use`, `lure_ok`, `lure_fail`/`lure_nopanel` |
 | `gui/Dw3FarmGui.cs` | sumber GUI (C# WinForms) |
 | `build-gui.cmd` | kompilasi ulang `dw3-farm-gui.exe` |
 | `docs/gui-*.png` | tangkapan layar GUI untuk README |

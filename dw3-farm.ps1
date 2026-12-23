@@ -8,6 +8,9 @@
   [double]$HealBelow = 100,
   [double]$SaveDsBelow = 45,
   [switch]$Fish,
+  # Farming 3Lure: farm A-D as usual and keep Triple Lure (1h) from the bag
+  # active only while the top-centre duration timer is not showing.
+  [switch]$Lure,
   [int]$FishBubble = 800,
   [double]$FleeBelow = 30,
   # Length of one field walk tap in ms. Short taps plus alternating opposite
@@ -228,7 +231,15 @@ $ErrorActionPreference = "Stop"
 # memakai toleransi tan ketat (14) agar latar gurun tidak dikira bar, dan
 # rung macet 60 dtk memilih slot 1 secara visual. Berlaku di battle farm dan
 # -Fish karena keduanya memakai loop battle yang sama.
-$BotVersion = "2.41"
+# v2.42 = mode Farming 3Lure (-Lure): farm A-D seperti biasa, ditambah pemakaian
+# Triple Lure (1h) dari inventory HANYA saat teks durasi di atas-tengah layar
+# tidak aktif (warna cyan 79,180,255 di lapangan; versi redup 33,75,114 di
+# belakang tas ikut dicek sebelum Z). Bot memindai grid tas 10x6 untuk ikon
+# Triple Lure, menggeser kursor ke slot itu, lalu mencocokkan judul dan lima
+# baris keterangan di panel kanan sebelum menekan Z - posisi item boleh
+# berubah. Gagal/belum ketemu tidak diulang cepat (jeda 60 dtk / 5 mnt), dan
+# selama timer aktif tas tidak dibuka sama sekali. -Lure diabaikan bila -Fish.
+$BotVersion = "2.42"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -752,7 +763,13 @@ public class F17 {
 
   // ---- centred panels ----
   static int DX(Bitmap b) { return (b.Width-REF_W)/2; }
-  static int DY(Bitmap b) { int cb=CB; return (31+cb)/2 - REF_CY; }
+  // Title bar is 30 px: the fixed-size bag UI is centred in the client area,
+  // measured live as +50/+29 going from an 864x637 to a 964x696 window.
+  // Use the bitmap height, not CB: PrintWindow frames leave the 8 bottom
+  // border rows black (CB=H-9), which would shift the bag 4 px up and break
+  // the exact icon/title/description masks. Verified H=637 -> y 256,
+  // H=696 -> y 285 on both PrintWindow and BitBlt frames.
+  static int DY(Bitmap b) { return (b.Height + 29) / 2 - REF_CY; }
   public static int InvTitle(Bitmap b) { int dx=DX(b), dy=DY(b); return White(b,360+dx,435+dx,262+dy,292+dy); }
   public static int WinTitle(Bitmap b) { int dx=DX(b), dy=DY(b); return White(b,470+dx,570+dx,262+dy,294+dy); }
   public static int DialogWhite(Bitmap b) { int dx=DX(b), dy=DY(b); return White(b,515+dx,625+dx,355+dy,382+dy); }
@@ -862,6 +879,115 @@ public class F17 {
       if (c.R>=35&&c.R<=115&&c.G<45&&c.B<60) n++;
     }
     return t==0?0:(n*100/t);
+  }
+
+  // ---- Farming 3Lure -----------------------------------------------------
+  // Live reference pixels at 864x637, stored in the same 1300-wide reference
+  // space as InvPct/InvTitle (shifted by dx/dy). Icon: Triple Lure slot at
+  // row 4 col 3, 24x24 interior, bottom-right quantity area masked. Title:
+  // cyan "Triple Lure (1 h)" text, 149x22. Description: five white lines on
+  // the right-hand item panel, 193x65.
+  static readonly string LURE_ICON_B64="FwQKFwQKFwQKFwQKFwQKFwQKFwQKFgQJPjweR0cjR0cjR0cjR0cjR0cjR0cjR0cjR0cjR0cjR0cjR0cjR0cjR0cjR0cjR0cjFwQKFwQKFwQKFwQKFwQKFwQKFwQKFgQJPjwed3pmgINlY2MfY2MfY2MfY2MfYmQnWHV/V3eGW3BlY2MfY2MfgINld3pmR0cjFwQKFwQKFwQKFwQKFwQKFwQKFwQKFgQJPjwegINljpBjcHAdcHAdcHAdbnMuanpTZYSBZYSEaH5jcHAdcHAdjpBjgINlR0cjFwQKFwQKFwQKFwQKFgQKFgQJFgQJFQUJQD8fYWEgbm4ebm4ebm4ebm4eaXdMX4ehbXAobm4ebm4ebm4ecHAdcHAdY2MfR0cjFwQKFwQKFwQKFgQKQD0fSUckSEYkSUgkUFAoVFQoVVUoVVUoVVUoVVUoVVYtVFczVVYqVVUoVVUoV1cnbm4ecHAdY2MfR0cjFwQKFwQKFwQKFgQJSUcki494lpl2c3Mkc3Mkc3Mkc3MkcnUtZomUZYudaoN2c3Mkc3Mklpl2i494WFkwlpp+fn8+Y2MfR0cjFwQKFwQKFwQKFgQJSEYklpl2pql0g4Mig4Mig4MigYc2fI9hdZqXdZqbeZN0g4Mig4Mipql0lpl2WFkwlpp+fn8+Y2MfR0cjFgQKFgQKFgQKFgUKS0olcnIlgIAjgIAjgIAjgIAjeotZb569f4MwgIAjgIAjgYEjg4Mig4Mic3MkVVUobm4ecHAdY2MfR0cjVlQqVlQqVlQqV1YrYGAwZGQwZmYwZmYwZmYwZmYwZWc1ZGg8ZWYyZmYwZmYwaGgvgYEjg4Mic3MkVVUobm4ecHAdY2MfR0cjY2MxpqqPs7aNiYksiYksiYksiYksiIs2eqOxeaW7fpyNiYksiYkss7aNpqqPaWo5sLSTk5VJc3MkUVEoNjYeXV0dY2MfR0cjY2Mxs7aNxcmKnJwpnJwpnJwpmaFBlKtzjLe1jLi5ka+KnJwpnJwpxcmKs7aNaWo5sLSTk5VJc3MkTk4oHBweU1MdY2MfR0cjY2MxiYksn58voqM4nZ0rnJwplalph8DimaJGmp86m540nJwpnJwpnJwpiYksZmYwgIAjg4Mic3MkT08oIiIeVVUdY2MfR0cjY2MxiYkst7pp6vDfoqM4nJwpm50vmaJGh8DihsPujbaunJwpnJwpnJwpiYksZmYwgIAjg4Mic3MkVFQoaGgebW0dY2MfR0cjY2MxiYkspqdBt7ppn58vnJwpl6VXjLe0lKt0lKpvY2MxiYksnJwpnJwpnJwpnJwpk61vgcruhoM3lZEoY2MxiYksnJwpm5wrlJk1k5k3ia93ctLtWEo/f3s1Y2MxiYksnJwplJk1OnnDMnbQMXjWL3reLXDRMHPQY2MxiYksgYEpSEowPFJ5OlKAOlKAOlKAOlKAOlKAY2MxiYksdHQpJCQsPz9PQkJSRVFlSm2LSm2LRVFlY2MxiYksd3cpLCwsPj5MQUFRSWmGWLzxWLzxSWmGY2MxiYksmJgpioopLCwsODhGQ0ZXRExgRExgQ0ZXY2MxiYksnJwpmJgvd3d7e3tPfn42fn42fn42fn42Y2MxfX0tiYksiYkyiYl+iYlIiYksiYksiYksiYksY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2Mx";
+  static readonly string LURE_TITLE_B64="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAABAAAAAAAAAAAAGAAAAAAAx4AADAAA/wAYABgAAMAAAAAABDwAwCAAB/gAwADAAAYAAAAAACBgBgEAAAYABgAGAAAwAAAAAAMDADAMAAAw/DH4MHgBgYb8eAAQGAH4IAABh+GP4YfgDAw35+AAgMAP4QAADDgMc4xzgGBhuHOABAYAc4gAAGGAYwxjDAMDDYMMACAwAwxAAAMMAxhjH+AYGGwf4AEBgBhiAAAYYBjDGMAAwMNgwAAIDADDEAAAwwDHMMYYBgYbBhgAIGAGGQAABhgGPwYZgDAZ2BmAAQMAMMgAADDAMYAweAH+fsB4AAgYAYZAAAAAAAwAAAAAAAAAAAAgAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  static readonly string LURE_DESC_B64="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJgAAMAABgAAAAAEEAAAAAEBAAAAAAAAAEwAAGAAAwAAAAACCAAAAACAAAAAAAAAACYAADAAAYAAAAABBAAAAABAAAAAAAAAABMcOHgAA8sOLjgB48WHDgB4YaHDgA4cAAmQJkwAAmLBFyAAQTFkyYAQMLkyAAEQAATHHyYAATEHjw4AIJiD58AICFz44AeHAAJgiBMYAJiCRoEAEExBAgAEBC5AEAJAgAEwRAmMAExBI0CACCYggQACAhcgCAEgQADx4cPGAB5w+SPAAxM4OHAAx4uOPAD54AAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeCAAgAAAAAAAAGAAAABAAAAAAAAAAAAAJAAAAAAAAAAAADAAAAAgAAAAAAAAAAAAEgAAAAAAAAAAABgAAAAQAAAAAABoceZgCYweMNDjwAAOPDwA4cOPAAAAAAAuCJkgBMYTGFyRMAABEyYAmCNkwAAAAAAXPEzwAmEJhC5MmAAHiZMAfPECYAAAAAALkiYwASCEwhckTGACRMmAIEjZMAAAAAAFyRMcAJBCYQuSJjABImTAECRsmAAAAAAC58mMAHjw88XHExgA+THgBx8cTAAAAAAAAAAGAAAAEAAAAAQAAAAAAAAAAAAAAAAAAAAGAAAAOAAAAAQAAAAAAAAAAAAAAAAAAAADAAAAGAAAAAIAAAAAAAAAAAAAAAAAIABAgYAAAAAAAAAAAgggAHAAAgAAAAAAEAAgQEAAAAAAAAAAAAQQAEgAAQAAAAAACAAQICAAAAAAAAAAAAIIACQAAIAAAAAABYcePBBwAcONDhwAuMPHgAIAOPAAAAAAA0CECBhMAbJFyZAAXGCCYAcABCAAAAAAATPCBAQ+AIEy58cAPBBBMACAHhAAAAAAAJEhAgIQAGyRcgCAGgggmAJACQgAAAAAAEiQgQEIADZIuQBADQQQTAEgBIQAAAAAADh8MGPDgA4cXHHgBI8GJgBwA+GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAgAACACAAAOAAAAAQAAAAAAAAAAAAGAAAQAADABAAAJAAAAAIAAAAAAAAAAAADAAAIAABgAgAAEgAAAAEAAAAAA48OHAABgcOPDgAQAeAACZ4cAHHgA4AAAkTNkwAAwCICCAAYAJgABMmTAAhAAEAAATJkD4AAYPDhA4AEAEwAAmTPgDwgAeAAAJEzZAYAMEgQgEACACYwASJkABIQAJAAAEiZsgMAGCQIQCABABMYAJEyAAkIAEgAABxMcOGAD588GPADwAmMADiY4AfDAD4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB4YaHAAAAAAAAAAAAAAAAAAAAAAAAAAAAQMLkwAAAAAAAAAAAAAAAAAAAAAAAAAAAICFz4AAAAAAAAAAAAAAAAAAAAAAAAAAAEBC5AYAAAAAAAAAAAAAAAAAAAAAAAAAACAhcgMAAAAAAAAAAAAAAAAAAAAAAAAAAAx4uOGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+  static byte[] lureIcon, lureTitle, lureDesc;
+  static void NeedLureTpl() {
+    if (lureIcon==null) {
+      lureIcon=Convert.FromBase64String(LURE_ICON_B64);
+      lureTitle=Convert.FromBase64String(LURE_TITLE_B64);
+      lureDesc=Convert.FromBase64String(LURE_DESC_B64);
+    }
+  }
+  // Top-centre duration line: exact cyan (79,180,255) on the field, and its
+  // dimmed (33,75,114) form behind the inventory overlay. Live active timer
+  // counts 261-273 px in this band; idle field frames stay near zero.
+  public static int LureTimer(Bitmap b) {
+    int W=b.Width, H=b.Height, n=0;
+    int x0=(int)(0.32*W), x1=(int)(0.68*W);
+    int y0=(int)(0.03*H), y1=(int)(0.12*H);
+    for (int y=y0; y<=y1 && y<H; y++) for (int x=x0; x<=x1 && x<W; x++) {
+      Color c=b.GetPixel(x,y);
+      if (c.R==79 && c.G==180 && c.B==255) n++;
+      else if (Math.Abs(c.R-33)<=2 && Math.Abs(c.G-75)<=2 && Math.Abs(c.B-114)<=2) n++;
+    }
+    return n;
+  }
+  // Inventory grid is 10 columns x 6 rows, 30 ref-px pitch, 26 px cells with
+  // origin (399,342) in 1300-wide reference space.
+  static int[] BagCell(int dx,int dy,int r,int c){ return new int[]{399+dx+30*c, 342+dy+30*r}; }
+  static bool SelCyan(Color c){ return c.R==79 && c.G==180 && c.B==255; }
+  // Index row*10+col of the cyan-outlined selected slot, or -1.
+  public static int BagCursor(Bitmap b) {
+    int dx=DX(b), dy=DY(b), best=-1, bestN=0;
+    for (int r=0;r<6;r++) for (int c=0;c<10;c++) {
+      int[] p=BagCell(dx,dy,r,c); int x=p[0], y=p[1], n=0;
+      if (x<0||y<0||x+26>b.Width||y+26>b.Height) continue;
+      for (int i=0;i<26;i++) {
+        if (SelCyan(b.GetPixel(x+i,y))) n++;
+        if (SelCyan(b.GetPixel(x+i,y+25))) n++;
+        if (SelCyan(b.GetPixel(x,y+i))) n++;
+        if (SelCyan(b.GetPixel(x+25,y+i))) n++;
+      }
+      if (n>bestN) { bestN=n; best=r*10+c; }
+    }
+    return bestN>=70 ? best : -1;
+  }
+  // Locate the Triple Lure icon anywhere in the grid. Bottom-right quantity
+  // overlay is masked so a changed stack count never hides the item. The left
+  // edge of a cell can sit under the chat/HUD strip (live at 864x637: 4 px =
+  // 96 of 422 compared pixels covered), so matching counts close pixels
+  // (|dR|+|dG|+|dB| <= 30) and requires 60% of the template to match:
+  // selected Triple Lure = 326..422, every other cell <= 62. The right-panel
+  // title+description match is still required before Z is pressed.
+  // Returns {row,col,closeCount}; row=-1 when no cell matches.
+  public static int[] FindLure(Bitmap b) {
+    NeedLureTpl();
+    int dx=DX(b), dy=DY(b), bestR=-1, bestC=-1, bestG=-1, bestN=1;
+    for (int r=0;r<6;r++) for (int c=0;c<10;c++) {
+      int[] p=BagCell(dx,dy,r,c); int x=p[0]+1, y=p[1]+1;
+      if (x<0||y<0||x+24>b.Width||y+24>b.Height) continue;
+      int good=0, n=0, k=0;
+      for (int yy=0;yy<24;yy++) for (int xx=0;xx<24;xx++) {
+        if (xx>=10 && yy>=13) continue;
+        Color q=b.GetPixel(x+xx,y+yy);
+        int d=Math.Abs(q.R-lureIcon[k]) + Math.Abs(q.G-lureIcon[k+1]) + Math.Abs(q.B-lureIcon[k+2]);
+        if (d<=30) good++;
+        k+=3; n++;
+      }
+      if (bestG<0 || good*bestN>bestG*n) { bestG=good; bestN=n; bestR=r; bestC=c; }
+    }
+    if (bestR>=0 && bestG*100>=bestN*60) return new int[]{bestR,bestC,bestG};
+    return new int[]{-1,-1,bestG};
+  }
+  static bool MaskBit(byte[] bits,int i){ return (bits[i>>3] & (1 << (7-(i&7)))) != 0; }
+  // Match title + description on the right-hand inventory panel. Pixel-font
+  // glyphs are fixed, so the captured masks are exact. Returns
+  // {ok, titleMismatch, descMismatch, titleInk, descInk}.
+  public static int[] LurePanel(Bitmap b) {
+    NeedLureTpl();
+    int dx=DX(b), dy=DY(b);
+    int tx=780+dx, ty=272+dy, tm=0, ti=0;
+    for (int yy=0;yy<22;yy++) for (int xx=0;xx<149;xx++) {
+      int x=tx+xx, y=ty+yy; bool on=false;
+      if (x>=0&&y>=0&&x<b.Width&&y<b.Height) {
+        Color c=b.GetPixel(x,y);
+        on=(c.R>=50&&c.R<=135&&c.G>=140&&c.G<=215&&c.B>=220);
+      }
+      if (on) ti++;
+      if (on != MaskBit(lureTitle, yy*149+xx)) tm++;
+    }
+    int qx=744+dx, qy=304+dy, dm=0, di=0;
+    for (int yy=0;yy<65;yy++) for (int xx=0;xx<193;xx++) {
+      int x=qx+xx, y=qy+yy; bool on=false;
+      if (x>=0&&y>=0&&x<b.Width&&y<b.Height) {
+        Color c=b.GetPixel(x,y);
+        on=(c.R>=170&&c.G>=170&&c.B>=170);
+      }
+      if (on) di++;
+      if (on != MaskBit(lureDesc, yy*193+xx)) dm++;
+    }
+    bool ok = ti>=340 && ti<=560 && tm<=45 && di>=1100 && di<=1650 && dm<=120;
+    return new int[]{ok?1:0, tm, dm, ti, di};
   }
 
   static bool IsBorder(Color c) { return c.R>110 && c.R<190 && c.G>60 && c.G<125 && c.B>20 && c.B<100; }
@@ -1129,6 +1255,10 @@ if ($Probe -ne "") {
       (Split-Path $f -Leaf),"$($b.Width)x$($b.Height)",[F17]::CB,$hd[0],$hd[1],$pl[1],`
       [F17]::BarWhite($b),[F17]::MapHeader($b),[F17]::InvPct($b),[F17]::InvTitle($b),[F17]::WinTitle($b),[F17]::DialogWhite($b),[F17]::SkillDim($b),$bs[0],$bs[1]
     if ($Fish) { $fs = [F17]::FishScan($b); "   FISH " + ($fs -join '|') }
+    if ($Lure) {
+      $lt = [F17]::LureTimer($b); $fl = [F17]::FindLure($b); $lu = [F17]::BagCursor($b); $lp = [F17]::LurePanel($b)
+      "   LURE timer=$lt find=$($fl -join ',') cursor=$lu panel=$($lp -join ',')"
+    }
     $b.Dispose()
   }
   exit 0
@@ -1141,7 +1271,7 @@ if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
   New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 }
 "hwnd=$h log=$LogPath"
-"dw3-auto-farm v$BotVersion  mode=" + $(if ($Fish) { "FISH (diam di tepi air, cast otomatis)" } else { "FARM (A-D)" }) + `
+"dw3-auto-farm v$BotVersion  mode=" + $(if ($Fish) { "FISH (diam di tepi air, cast otomatis)" } elseif ($Lure) { "FARMING 3LURE (A-D + Triple Lure 1h otomatis saat timer atas-tengah tidak aktif)" } else { "FARM (A-D)" }) + `
   "  durasi=" + $(if ($Seconds -le 0) { "tanpa batas (Ctrl+C untuk berhenti)" } else { "$([int]($Seconds/60)) menit" })
 "time,event,hp,ds,plate,note" | Set-Content $LogPath
 
@@ -1243,6 +1373,12 @@ $w0 = 0
 $fishCasts=0; $fishReels=0; $lastCast=(Get-Date).AddSeconds(-30)
 $castWaitUntil=[DateTime]::MinValue; $lastStep=(Get-Date); $reelWaitUntil=[DateTime]::MinValue
 $fieldRuns = 0
+# Farming 3Lure state. $lureReadyAt gates the next bag visit (backoff on a
+# miss/mismatch so the bag is never reopened every frame); $lureInactive
+# counts consecutive clear field frames with no timer in the top-centre band.
+$lureReadyAt = Get-Date
+$lureInactive = 0
+$lureUses = 0; $lureFails = 0; $lureSkips = 0
 
 # Confirm key ladder for a battle dialog. The client currently prints the hint
 # "Z/Enter", and Z is the safe half of that pair: Enter opens the free-chat box,
@@ -1377,6 +1513,41 @@ function CloseBag {
   return $false
 }
 
+# Walk the inventory highlight from slot $fromIdx to $toIdx, reading the
+# cyan selected-cell border after every arrow. Columns are aligned first,
+# then rows, so the cursor never crosses a grid edge (no wrapping into an
+# unknown slot). Returns the final index read back, or -1 if the highlight
+# stopped moving / could not be read. Used by 3Lure to reach the visually
+# located Triple Lure cell, and to put the cursor back on slot 1 afterwards.
+function MoveBagCursor {
+  param($hwnd, [int]$fromIdx, [int]$toIdx)
+  if ($fromIdx -lt 0 -or $toIdx -lt 0 -or $toIdx -gt 59) { return -1 }
+  $curIdx = $fromIdx
+  for ($step = 0; $step -lt 30; $step++) {
+    if ($curIdx -eq $toIdx) { return $curIdx }
+    $cr = [int][Math]::Floor($curIdx / 10); $cc = $curIdx % 10
+    $tr = [int][Math]::Floor($toIdx / 10); $tc = $toIdx % 10
+    if ($cc -lt $tc) { $vk = 0x27; $sc = 0x4D }
+    elseif ($cc -gt $tc) { $vk = 0x25; $sc = 0x4B }
+    elseif ($cr -lt $tr) { $vk = 0x28; $sc = 0x50 }
+    else { $vk = 0x26; $sc = 0x48 }
+    [F17]::Key($hwnd, $vk, $sc, $true)
+    $seen = -1
+    for ($w = 0; $w -lt 5; $w++) {
+      Start-Sleep -Milliseconds 120
+      $cb = Cap $hwnd
+      if ($null -eq $cb) { continue }
+      $seen = [F17]::BagCursor($cb)
+      $cb.Dispose()
+      if ($seen -ge 0 -and $seen -ne $curIdx) { break }
+    }
+    if ($seen -lt 0 -or $seen -eq $curIdx) { return -1 }
+    $curIdx = $seen
+  }
+  if ($curIdx -eq $toIdx) { return $curIdx }
+  return -1
+}
+
 while ((Get-Date) -lt $deadline) {
   $img = Cap $h
   if ($null -eq $img) {
@@ -1506,6 +1677,10 @@ while ((Get-Date) -lt $deadline) {
   $sdim = [F17]::SkillDim($img)
   $bs0 = [F17]::BarSel($img)
   $barSel = $bs0[0]; $barN = $bs0[1]
+  # 3Lure reads the top-centre duration timer from the same field frame, before
+  # the capture is disposed. The full-width/height scan is skipped in other modes.
+  $lureTimerNow = 0
+  if ($Lure -and -not $Fish) { $lureTimerNow = [F17]::LureTimer($img) }
   $img.Dispose()
 
   # A real turn also lights the hint row under the bar (measured 888..1250 at
@@ -1862,6 +2037,18 @@ while ((Get-Date) -lt $deadline) {
         "$ts HEAL-FAIL inventory did not open (hp=$before%)"
         $lastHeal = Get-Date; continue
       }
+      # The bag remembers the last highlighted slot. 3Lure parks the cursor on
+      # the Triple Lure cell while it works there, so point the cursor back at
+      # slot 1 (the HP potion) before the heal Z. No key is sent when it already
+      # sits on slot 1 - the normal case in plain FARM mode.
+      $c0 = Cap $h
+      if ($null -ne $c0) {
+        $posH = [F17]::BagCursor($c0); $c0.Dispose()
+        if ($posH -gt 0) {
+          $endH = MoveBagCursor $h $posH 0
+          "$ts,heal_cursor,$before,$ds,-,cursor $posH -> $endH" | Add-Content $LogPath
+        }
+      }
       # The Z above put the cursor on the first item; this Z is the game's
       # "pakai" over the partner list that appears with it (v2.25 moved this
       # step from Enter to Z; Enter is banned because it opens the free chat).
@@ -1976,6 +2163,121 @@ while ((Get-Date) -lt $deadline) {
         "$ts HEAL-NOOP $before% -> $end% (spent=$spent list=$usedList, heal paused 5 min)"
       }
       $lastHeal = Get-Date; continue
+    }
+    # --- Farming 3Lure: keep Triple Lure (1h) active ----------------------
+    # Only with -Lure (never in -Fish). The top-centre duration timer is read
+    # from the field frame first: while it is active the bag is never opened.
+    # Two clean field frames without a timer are required, then the bag opens,
+    # the timer is re-checked in its dimmed form under the bag overlay, the
+    # Triple Lure icon is located anywhere in the 10x6 grid, the cursor is
+    # walked onto that cell, the right-hand title+description panel is matched
+    # against Triple Lure, and ONLY then is Z pressed exactly once. Any miss
+    # closes the bag without Z and backs off so the bag is never spammed.
+    if ($Lure -and -not $Fish) {
+      $nowL = Get-Date
+      $lTimer = $lureTimerNow
+      if ($lTimer -ge 40) {
+        $lureInactive = 0
+      } elseif ($nowL -ge $lureReadyAt) {
+        $lureInactive++
+        if ($lureInactive -ge 2) {
+          $lureInactive = 0
+          $lureReadyAt = $nowL.AddSeconds(60)
+          "$ts,lure_check,$hp,$ds,-,timer=$lTimer field -> open bag" | Add-Content $LogPath
+          [F17]::Key($h, 0x49, 0x17, $false)
+          Start-Sleep -Milliseconds 800
+          $c = Cap $h
+          $okBag = $false; $tBag = 0; $cell = @(-1,-1,9999); $curIdx = -1
+          if ($null -ne $c) {
+            $okBag = ([F17]::InvPct($c) -ge 15)
+            $tBag = [F17]::LureTimer($c)
+            if ($okBag) { $cell = [F17]::FindLure($c); $curIdx = [F17]::BagCursor($c) }
+            $c.Dispose()
+          }
+          if (-not $okBag) {
+            $lureFails++
+            "$ts,lure_fail,$hp,$ds,-,inventory did not open" | Add-Content $LogPath
+            "$ts LURE-FAIL inventory did not open"
+          } elseif ($tBag -ge 40) {
+            # Timer was active after all (dimmed under the bag): never use.
+            $lureSkips++
+            "$ts,lure_skip,$hp,$ds,-,timer=$tBag active under bag -> close, no Z" | Add-Content $LogPath
+            "$ts LURE timer masih aktif (n=$tBag) - tidak dipakai"
+            [void](CloseBag)
+          } elseif ($cell[0] -lt 0) {
+            $lureFails++
+            $lureReadyAt = $nowL.AddSeconds(300)
+            "$ts,lure_missing,$hp,$ds,-,no Triple Lure icon (best=$($cell[2]))" | Add-Content $LogPath
+            "$ts LURE-FAIL ikon Triple Lure tidak ditemukan di grid (best=$($cell[2])) - jeda 5 menit"
+            [void](CloseBag)
+          } elseif ($curIdx -lt 0) {
+            $lureFails++
+            $lureReadyAt = $nowL.AddSeconds(300)
+            "$ts,lure_nocursor,$hp,$ds,-,selected slot border unreadable" | Add-Content $LogPath
+            "$ts LURE-FAIL sorotan slot tas tidak terbaca - jeda 5 menit"
+            [void](CloseBag)
+          } else {
+            $tr = [int]$cell[0]; $tc = [int]$cell[1]; $target = $tr * 10 + $tc
+            $pos = MoveBagCursor $h $curIdx $target
+            $verified = $false; $tm = -1; $dm = -1; $ti = 0; $di = 0
+            if ($pos -eq $target) {
+              $c2 = Cap $h
+              if ($null -ne $c2) {
+                $pos2 = [F17]::BagCursor($c2)
+                $lp = [F17]::LurePanel($c2)
+                $t2 = [F17]::LureTimer($c2)
+                $c2.Dispose()
+                $tm = $lp[1]; $dm = $lp[2]; $ti = $lp[3]; $di = $lp[4]
+                $verified = ($pos2 -eq $target -and $lp[0] -eq 1 -and $t2 -lt 40)
+              }
+            }
+            if ($verified) {
+              [F17]::Key($h, 0x5A, 0x2C, $false)
+              $lureUses++
+              "$ts,lure_use,$hp,$ds,-,slot=$tr,$tc panel=ok title=$ti desc=$di" | Add-Content $LogPath
+              "$ts LURE pakai Triple Lure slot r$tr c$tc (panel kanan cocok) - Z sekali"
+              Start-Sleep -Milliseconds 900
+            } else {
+              $lureFails++
+              $lureReadyAt = $nowL.AddSeconds(300)
+              "$ts,lure_nopanel,$hp,$ds,-,pos=$pos target=$target title=$ti/$tm desc=$di/$dm" | Add-Content $LogPath
+              "$ts LURE-SKIP panel kanan bukan Triple Lure (title=$ti/$tm desc=$di/$dm pos=$pos/$target) - tidak Z"
+            }
+            # Put the highlight back on slot 1 (HP potion) before closing, so
+            # heal's Z never lands on the Triple Lure slot.
+            $restored = $false
+            $c3 = Cap $h
+            if ($null -ne $c3) {
+              $pos3 = [F17]::BagCursor($c3); $inv3 = [F17]::InvPct($c3); $c3.Dispose()
+              if ($pos3 -ge 0 -and $inv3 -ge 15) {
+                $endPos = MoveBagCursor $h $pos3 0
+                $restored = ($endPos -eq 0)
+              }
+            }
+            [void](CloseBag)
+            if (-not $restored) {
+              "$ts,lure_cursor,$hp,$ds,-,cursor not restored to slot 1" | Add-Content $LogPath
+              "$ts LURE peringatan: kursor tas tidak kembali ke slot 1"
+            }
+            if ($verified) {
+              Start-Sleep -Milliseconds 600
+              $c4 = Cap $h
+              if ($null -ne $c4) {
+                $tv = [F17]::LureTimer($c4); $c4.Dispose()
+                if ($tv -ge 40) {
+                  "$ts,lure_ok,$hp,$ds,-,timer=$tv active" | Add-Content $LogPath
+                  "$ts LURE aktif (timer n=$tv)"
+                } else {
+                  $lureReadyAt = (Get-Date).AddSeconds(300)
+                  "$ts,lure_unconfirmed,$hp,$ds,-,timer=$tv after Z" | Add-Content $LogPath
+                  "$ts LURE belum terlihat aktif setelah Z (timer n=$tv) - jeda 5 menit"
+                }
+              }
+            }
+          }
+          continue
+        }
+      }
     }
     # --- opportunistic fishing -------------------------------------------
     # Reached only when HP is safe (the heal block above returns first). While
@@ -2517,4 +2819,4 @@ while ((Get-Date) -lt $deadline) {
   "$ts $kind hp=$hp% ds=$ds slot=$want sel=$selNow/$barN -> hp2=$hp2 ds2=$ds2 ehp=$eHp2$silentTag"
 }
 
-"done ver=$BotVersion window=${w0}px basic_actions=$basics skill_fired=$skillFired skill_fallback=$skillNotfound heals=$heals heal_failed=$healFails unknown_screens=$unknown min_hp=$minHp field_walks=$walks fish_casts=$fishCasts fish_reels=$fishReels"
+"done ver=$BotVersion window=${w0}px basic_actions=$basics skill_fired=$skillFired skill_fallback=$skillNotfound heals=$heals heal_failed=$healFails unknown_screens=$unknown min_hp=$minHp field_walks=$walks fish_casts=$fishCasts fish_reels=$fishReels lure_uses=$lureUses lure_fails=$lureFails lure_skips=$lureSkips"

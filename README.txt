@@ -27,7 +27,7 @@ CARA PAKAI
       Klik dua kali dw3-farm-gui.exe - tidak perlu jendela hitam/.cmd.
       Tampilannya seperti terminal Digivice DW3: panel navy, aksen cyan,
       tombol emas, meter HP/DS bersegmen, log aktivitas hidup.
-        FARM / MANCING             : pilih mode sebelum start
+        FARM / MANCING / 3LURE     : pilih mode sebelum start
         TAP JALAN                  : slider 40..400 ms, default 150
         DURASI                     : stepper menit, "tak hingga" = tanpa batas
         MULAI ... / HENTIKAN BOT   : satu tombol besar, berubah saat jalan
@@ -38,6 +38,16 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.42: mode Farming 3Lure - farm A-D seperti biasa plus Triple
+      Lure (1h) dari inventory. Timer durasi di bagian atas-tengah layar
+      dibaca tiap frame field; selama timer masih aktif tas tidak
+      dibuka dan item tidak dipakai. Saat timer sudah tidak aktif, tas
+      dibuka, timer dicek ulang dalam bentuk redupnya, ikon Triple Lure
+      dicari di seluruh grid 10x6 (posisinya boleh berubah), kursor
+      dipindah dan diverifikasi tiap langkah, judul + keterangan panel
+      kanan dicocokkan, lalu Z sekali. Kursor dikembalikan ke slot 1
+      sebelum tas ditutup dan timer field dicek lagi. Gagal/ragu =
+      jeda 5 menit, tidak spam, dan heal tetap memakai slot 1.
       v2.41: saat DS habis atau skill ditolak, kursor bar aksi dibaca dari
       bingkai sorot cyan/putih lalu digeser per langkah ke kiri melewati
       skill sampai serangan biasa (slot 1). Left tidak pernah dikirim dari

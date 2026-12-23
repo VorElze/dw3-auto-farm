@@ -76,6 +76,7 @@ namespace Dw3FarmGui
     bool starting;
     bool running;
     bool fish;
+    bool lure;
     DateTime startedAt;
     string logPath;
     string notice = "";
@@ -87,7 +88,7 @@ namespace Dw3FarmGui
     bool gameUp;
     bool confirmClose, closeAllowed;
     bool hotAction, pressAction;
-    bool hotFolder, hotClose, hotMin, hotFarm, hotFish;
+    bool hotFolder, hotClose, hotMin, hotFarm, hotFish, hotLure;
     int hotStep = -1;
     bool draggingStep, hotSlider;
     int stepMs = 150, minutes = 0;
@@ -316,8 +317,9 @@ namespace Dw3FarmGui
       if (keyData == Keys.F9) { if (!confirmClose) Toggle(); return true; }
       if (keyData == Keys.Enter) { Toggle(); return true; }
       if (keyData == Keys.Escape) { RequestClose(); return true; }
-      if (keyData == Keys.D1 || keyData == Keys.NumPad1) { if (!running) { fish = false; SaveSettings(); Invalidate(); } return true; }
-      if (keyData == Keys.D2 || keyData == Keys.NumPad2) { if (!running) { fish = true; SaveSettings(); Invalidate(); } return true; }
+      if (keyData == Keys.D1 || keyData == Keys.NumPad1) { if (!running) SetMode(0); return true; }
+      if (keyData == Keys.D2 || keyData == Keys.NumPad2) { if (!running) SetMode(1); return true; }
+      if (keyData == Keys.D3 || keyData == Keys.NumPad3) { if (!running) SetMode(2); return true; }
       if (keyData == Keys.Left) { if (!running) { SetStep(stepMs - 10); return true; } }
       if (keyData == Keys.Right) { if (!running) { SetStep(stepMs + 10); return true; } }
       return base.ProcessCmdKey(ref msg, keyData);
@@ -344,10 +346,12 @@ namespace Dw3FarmGui
         RectangleF hit = RSlider;
         hit.Y -= 9; hit.Height += 18;
         if (hit.Contains(p)) { draggingStep = true; SetStepFromX(p.X); return; }
-        RectangleF sf = new RectangleF(RSeg.X, RSeg.Y, RSeg.Width / 2, RSeg.Height);
-        RectangleF sfi = new RectangleF(RSeg.X + RSeg.Width / 2, RSeg.Y, RSeg.Width / 2, RSeg.Height);
-        if (sf.Contains(p)) { fish = false; SaveSettings(); Invalidate(); return; }
-        if (sfi.Contains(p)) { fish = true; SaveSettings(); Invalidate(); return; }
+        float segW = RSeg.Width / 3f;
+        for (int mode = 0; mode < 3; mode++)
+        {
+          RectangleF sf = new RectangleF(RSeg.X + mode * segW, RSeg.Y, segW, RSeg.Height);
+          if (sf.Contains(p)) { SetMode(mode); return; }
+        }
       }
 
       if (RAction.Contains(p)) { pressAction = true; Invalidate(); return; }
@@ -379,26 +383,28 @@ namespace Dw3FarmGui
       bool f = RFolder.Contains(p);
       bool c = RClose.Contains(p);
       bool m = RMin.Contains(p);
-      bool sf = !running && new RectangleF(RSeg.X, RSeg.Y, RSeg.Width / 2, RSeg.Height).Contains(p);
-      bool sfi = !running && new RectangleF(RSeg.X + RSeg.Width / 2, RSeg.Y, RSeg.Width / 2, RSeg.Height).Contains(p);
+      float segW = RSeg.Width / 3f;
+      bool sf = !running && new RectangleF(RSeg.X, RSeg.Y, segW, RSeg.Height).Contains(p);
+      bool sfi = !running && new RectangleF(RSeg.X + segW, RSeg.Y, segW, RSeg.Height).Contains(p);
+      bool sfl = !running && new RectangleF(RSeg.X + 2 * segW, RSeg.Y, segW, RSeg.Height).Contains(p);
       bool sl = !running && new RectangleF(RSlider.X - 4, RSlider.Y - 9, RSlider.Width + 8, 18).Contains(p);
       int st = !running && RStepMinus.Contains(p) ? 0 : (!running && RStepPlus.Contains(p) ? 1 : -1);
 
       if (a != hotAction || f != hotFolder || c != hotClose || m != hotMin || sf != hotFarm ||
-          sfi != hotFish || sl != hotSlider || st != hotStep)
+          sfi != hotFish || sfl != hotLure || sl != hotSlider || st != hotStep)
       {
         hotAction = a; hotFolder = f; hotClose = c; hotMin = m;
-        hotFarm = sf; hotFish = sfi; hotSlider = sl; hotStep = st;
-        Cursor = (a || f || c || m || sf || sfi || sl || st >= 0) ? Cursors.Hand : Cursors.Default;
+        hotFarm = sf; hotFish = sfi; hotLure = sfl; hotSlider = sl; hotStep = st;
+        Cursor = (a || f || c || m || sf || sfi || sfl || sl || st >= 0) ? Cursors.Hand : Cursors.Default;
         Invalidate();
       }
     }
 
     protected override void OnMouseLeave(EventArgs e)
     {
-      if (hotAction || hotFolder || hotClose || hotMin || hotFarm || hotFish || hotSlider || hotStep >= 0)
+      if (hotAction || hotFolder || hotClose || hotMin || hotFarm || hotFish || hotLure || hotSlider || hotStep >= 0)
       {
-        hotAction = hotFolder = hotClose = hotMin = hotFarm = hotFish = hotSlider = false;
+        hotAction = hotFolder = hotClose = hotMin = hotFarm = hotFish = hotLure = hotSlider = false;
         hotStep = -1;
         Cursor = Cursors.Default;
         Invalidate();
@@ -484,7 +490,7 @@ namespace Dw3FarmGui
       // Logs live in their own folder so the bot folder stays readable.
       string logDir = Path.Combine(dir, "logs");
       try { Directory.CreateDirectory(logDir); } catch { logDir = dir; }
-      logPath = Path.Combine(logDir, (fish ? "fish-" : "farm-") + DateTime.Now.ToString("HHmmss") + ".log");
+      logPath = Path.Combine(logDir, (fish ? "fish-" : (lure ? "lure-" : "farm-")) + DateTime.Now.ToString("HHmmss") + ".log");
 
       StringBuilder a = new StringBuilder();
       a.Append("-NoProfile -ExecutionPolicy Bypass -File \"").Append(script).Append("\"");
@@ -492,6 +498,7 @@ namespace Dw3FarmGui
       a.Append(" -StepMs ").Append(stepMs);
       a.Append(" -LogPath \"").Append(logPath).Append("\"");
       if (fish) a.Append(" -Fish");
+      else if (lure) a.Append(" -Lure");
 
       ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", a.ToString());
       psi.UseShellExecute = false;
@@ -531,7 +538,7 @@ namespace Dw3FarmGui
       lastSay = DateTime.Now;
       conText.Clear(); conColor.Clear(); conTime.Clear();
       Say("menghubungkan ke " + Path.GetFileName(script) + " ...", Cyan);
-      Say((fish ? "MODE MANCING" : "MODE FARM") + "  tap=" + stepMs + "ms  durasi=" +
+      Say((fish ? "MODE MANCING" : (lure ? "MODE FARMING 3LURE" : "MODE FARM")) + "  tap=" + stepMs + "ms  durasi=" +
           (secs == 0 ? "TANPA BATAS" : minutes + " menit"), Gold);
       if (!gameUp) Say("jendela DW3 Online belum terlihat, bot akan menunggu", Red);
       Invalidate();
@@ -673,7 +680,8 @@ namespace Dw3FarmGui
       if (line.IndexOf("ERR", StringComparison.OrdinalIgnoreCase) >= 0 ||
           line.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0) c = Red;
       else if (line.IndexOf("BATTLE", StringComparison.OrdinalIgnoreCase) >= 0) c = Gold;
-      else if (line.IndexOf("FISH", StringComparison.OrdinalIgnoreCase) >= 0) c = Cyan;
+      else if (line.IndexOf("FISH", StringComparison.OrdinalIgnoreCase) >= 0 ||
+               line.IndexOf("LURE", StringComparison.OrdinalIgnoreCase) >= 0) c = Cyan;
       else if (line.IndexOf("heal", StringComparison.OrdinalIgnoreCase) >= 0) c = Green;
 
       if (line.IndexOf("BATTLE", StringComparison.OrdinalIgnoreCase) >= 0) encounters++;
@@ -733,7 +741,9 @@ namespace Dw3FarmGui
           if (k == "StepMs" && v >= 40 && v <= 400) stepMs = v;
           if (k == "Minutes" && v >= 0 && v <= 1440) minutes = v;
           if (k == "Fish") fish = v != 0;
+          if (k == "Lure") lure = v != 0;
         }
+        if (fish) lure = false; else if (lure) fish = false;
       }
       catch { }
     }
@@ -743,9 +753,18 @@ namespace Dw3FarmGui
       try
       {
         string ini = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "dw3-gui.ini");
-        File.WriteAllText(ini, "StepMs=" + stepMs + "\r\nMinutes=" + minutes + "\r\nFish=" + (fish ? 1 : 0) + "\r\n");
+        File.WriteAllText(ini, "StepMs=" + stepMs + "\r\nMinutes=" + minutes + "\r\nFish=" + (fish ? 1 : 0) + "\r\nLure=" + (lure ? 1 : 0) + "\r\n");
       }
       catch { }
+    }
+
+    // mode: 0 = FARM, 1 = MANCING, 2 = FARMING 3LURE
+    void SetMode(int mode)
+    {
+      fish = mode == 1;
+      lure = mode == 2;
+      SaveSettings();
+      Invalidate();
     }
 
     // ----------------------------------------------------------------- background
@@ -1050,7 +1069,7 @@ namespace Dw3FarmGui
       // led
       PointF led = new PointF(RStatus.X + 26, RStatus.Y + 45);
       float glow = running ? 0.62f + 0.38f * (float)Math.Sin(pulse * Math.PI * 2) : 0.22f;
-      Color lc = running ? (fish ? Gold : Cyan) : Color.FromArgb(90, 120, 155, 185);
+      Color lc = running ? ((fish || lure) ? Gold : Cyan) : Color.FromArgb(90, 120, 155, 185);
       for (int i = 1; i <= 3; i++)
         using (SolidBrush b = new SolidBrush(Color.FromArgb(Al(16 * glow), lc)))
           g.FillEllipse(b, led.X - 6 - i * 3.2f, led.Y - 6 - i * 3.2f, (6 + i * 3.2f) * 2, (6 + i * 3.2f) * 2);
@@ -1059,7 +1078,7 @@ namespace Dw3FarmGui
       using (SolidBrush b = new SolidBrush(Color.FromArgb(220, 240, 252, 255)))
         g.FillEllipse(b, led.X - 1.8f, led.Y - 1.8f, 3.6f, 3.6f);
 
-      string state = running ? (fish ? "MANCING" : "FARMING") : "STANDBY";
+      string state = running ? (fish ? "MANCING" : (lure ? "FARMING 3LURE" : "FARMING")) : "STANDBY";
       TxtT(g, state, fBig, running ? Ink : Muted, RStatus.X + 44, RStatus.Y + 28, 1.8f);
 
       if (running)
@@ -1122,17 +1141,17 @@ namespace Dw3FarmGui
     {
       Card(g, RConfig, "KONFIGURASI");
 
-      float half = RSeg.Width / 2f;
+      float segW = RSeg.Width / 3f;
       using (GraphicsPath p = Round(RSeg, 8))
       {
         using (SolidBrush b = new SolidBrush(Color.FromArgb(130, 6, 14, 25))) g.FillPath(b, p);
         using (Pen pen = new Pen(Color.FromArgb(55, 45, 95, 135), 1f)) g.DrawPath(pen, p);
       }
-      for (int i = 0; i < 2; i++)
+      for (int i = 0; i < 3; i++)
       {
-        bool on = (i == 0) ? !fish : fish;
-        bool hov = (i == 0) ? hotFarm : hotFish;
-        RectangleF cell = new RectangleF(RSeg.X + i * half, RSeg.Y, half, RSeg.Height);
+        bool on = (i == 0) ? (!fish && !lure) : (i == 1 ? fish : lure);
+        bool hov = (i == 0) ? hotFarm : (i == 1 ? hotFish : hotLure);
+        RectangleF cell = new RectangleF(RSeg.X + i * segW, RSeg.Y, segW, RSeg.Height);
         RectangleF inner = cell;
         inner.Inflate(-3, -3);
         if (on)
@@ -1141,7 +1160,7 @@ namespace Dw3FarmGui
           StrokeRound(g, inner, 6, Color.FromArgb(150, Cyan), 1f);
         }
         else if (hov) FillRound(g, inner, 6, Color.FromArgb(16, 160, 220, 255));
-        string s = i == 0 ? "FARM" : "MANCING";
+        string s = i == 0 ? "FARM" : (i == 1 ? "MANCING" : "3LURE");
         if (running && !on) { /* lock */ }
         Color tc = on ? Cyan : (hov ? Ink : Muted);
         TxtT(g, s, fBodyB, tc, cell.X + (cell.Width - TrackWidth(g, s, fBodyB, 1.6f)) / 2f, cell.Y + 8.5f, 1.6f);
@@ -1235,7 +1254,7 @@ namespace Dw3FarmGui
       using (Pen pen = new Pen(Color.FromArgb(running ? 40 : 130, 255, 255, 255), 1f))
         g.DrawLine(pen, r.X + 20, r.Y + 2.2f, r.Right - 20, r.Y + 2.2f);
 
-      string label = running ? "HENTIKAN BOT" : (fish ? "MULAI MANCING" : "MULAI FARM");
+      string label = running ? "HENTIKAN BOT" : (fish ? "MULAI MANCING" : (lure ? "MULAI 3LURE" : "MULAI FARM"));
       float tw = TrackWidth(g, label, fBtn, 2.4f);
       float iconW = 12f, gap = 13f;
       float x0 = r.X + (r.Width - (tw + iconW + gap)) / 2f;
@@ -1260,7 +1279,7 @@ namespace Dw3FarmGui
 
       string hint = notice.Length > 0 ? notice
         : running ? "F9 / ENTER hentikan bot    \u00B7    ESC keluar"
-        : "F9 / ENTER mulai / stop    \u00B7    1 / 2 mode    \u00B7    ESC keluar";
+        : "F9 / ENTER mulai / stop    \u00B7    1 / 2 / 3 mode    \u00B7    ESC keluar";
       TxtC(g, hint, fBody, notice.Length > 0 ? Red : MutedDim,
             new RectangleF(22, 441, 392, 14), 0);
     }
@@ -1371,7 +1390,7 @@ namespace Dw3FarmGui
 
       TxtT(g, "DW3 AUTO FARM", fTag, Color.FromArgb(150, Muted), 22, 478, 1.2f);
       float fw = TrackWidth(g, "DW3 AUTO FARM", fTag, 1.2f);
-      TxtT(g, "GUI v2.41", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
+      TxtT(g, "GUI v2.42", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
 
       if (lastEvent.Length > 0)
       {
