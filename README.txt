@@ -41,6 +41,14 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.43: perbaikan 3Lure tidak membaca/memakai Triple Lure. Jendela
+      berlebar ganjil membuat grid dan panel kanan tas bergeser 1 px
+      sehingga ikon di posisi mana pun hanya cocok 223/422 piksel dan
+      dianggap tidak ada. Offset tas kini dibulatkan floor dan
+      pencocokan ikon + panel kanan mencoba pergeseran 1 px; posisi ikon
+      tetap dicari di seluruh grid 10x6 dan judul + keterangan panel
+      kanan harus cocok sebelum Z. Bila tombol I diabaikan saat transisi
+      encounter, percobaan diulang 5 detik kemudian.
       v2.42: mode Farming 3Lure - farm A-D seperti biasa plus Triple
       Lure (1h) dari inventory. Timer durasi di bagian atas-tengah layar
       dibaca tiap frame field; selama timer masih aktif tas tidak

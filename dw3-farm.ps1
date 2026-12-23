@@ -239,7 +239,13 @@ $ErrorActionPreference = "Stop"
 # baris keterangan di panel kanan sebelum menekan Z - posisi item boleh
 # berubah. Gagal/belum ketemu tidak diulang cepat (jeda 60 dtk / 5 mnt), dan
 # selama timer aktif tas tidak dibuka sama sekali. -Lure diabaikan bila -Fish.
-$BotVersion = "2.42"
+# v2.43 = perbaikan 3Lure tidak memakai item: jendela berlebar ganjil membuat
+# grid/panel tas bergeser 1 px dari rumus DX sehingga ikon di posisi mana pun
+# hanya cocok 223/422 piksel (ambang 60%) dan panel kanan meleset. Offset tas
+# kini memakai pembulatan floor (DXB) dan pencocokan ikon/panel mencoba
+# pergeseran 1 px di keempat arah. Saat transisi encounter mengabaikan tombol I,
+# percobaan ulang dipercepat 5 dtk, bukan menunggu 60 dtk.
+$BotVersion = "2.43"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -763,6 +769,10 @@ public class F17 {
 
   // ---- centred panels ----
   static int DX(Bitmap b) { return (b.Width-REF_W)/2; }
+  // Centred reference offset with floor rounding: an odd window width lands a
+  // half pixel off-centre and the client rounds left, so the truncated DX is
+  // 1 px right of the real bag grid/text (live 983x788 -> DX=-158, real -159).
+  static int DXB(Bitmap b) { return (b.Width - REF_W - 1) / 2; }
   // Title bar is 30 px: the fixed-size bag UI is centred in the client area,
   // measured live as +50/+29 going from an 864x637 to a 964x696 window.
   // Use the bitmap height, not CB: PrintWindow frames leave the 8 bottom
@@ -872,7 +882,7 @@ public class F17 {
   // fraction of dark-maroon panel pixels in the item grid area: the bag is the
   // only screen that fills that rectangle with the panel colour
   public static int InvPct(Bitmap b) {
-    int dx=DX(b), dy=DY(b), n=0, t=0;
+    int dx=DXB(b), dy=DY(b), n=0, t=0;
     for (int y=400+dy; y<=540+dy; y++) for (int x=400+dx; x<=700+dx; x++) {
       if (!In(b,x,y)) continue; t++;
       Color c=b.GetPixel(x,y);
@@ -918,7 +928,7 @@ public class F17 {
   static bool SelCyan(Color c){ return c.R==79 && c.G==180 && c.B==255; }
   // Index row*10+col of the cyan-outlined selected slot, or -1.
   public static int BagCursor(Bitmap b) {
-    int dx=DX(b), dy=DY(b), best=-1, bestN=0;
+    int dx=DXB(b), dy=DY(b), best=-1, bestN=0;
     for (int r=0;r<6;r++) for (int c=0;c<10;c++) {
       int[] p=BagCell(dx,dy,r,c); int x=p[0], y=p[1], n=0;
       if (x<0||y<0||x+26>b.Width||y+26>b.Height) continue;
@@ -942,17 +952,23 @@ public class F17 {
   // Returns {row,col,closeCount}; row=-1 when no cell matches.
   public static int[] FindLure(Bitmap b) {
     NeedLureTpl();
-    int dx=DX(b), dy=DY(b), bestR=-1, bestC=-1, bestG=-1, bestN=1;
+    int dx=DXB(b), dy=DY(b), bestR=-1, bestC=-1, bestG=-1, bestN=1;
     for (int r=0;r<6;r++) for (int c=0;c<10;c++) {
-      int[] p=BagCell(dx,dy,r,c); int x=p[0]+1, y=p[1]+1;
-      if (x<0||y<0||x+24>b.Width||y+24>b.Height) continue;
-      int good=0, n=0, k=0;
-      for (int yy=0;yy<24;yy++) for (int xx=0;xx<24;xx++) {
-        if (xx>=10 && yy>=13) continue;
-        Color q=b.GetPixel(x+xx,y+yy);
-        int d=Math.Abs(q.R-lureIcon[k]) + Math.Abs(q.G-lureIcon[k+1]) + Math.Abs(q.B-lureIcon[k+2]);
-        if (d<=30) good++;
-        k+=3; n++;
+      int[] p=BagCell(dx,dy,r,c); int good=0, n=0;
+      // The bag is centred with floor rounding, so a 1 px difference between
+      // window widths/resolutions must not break the icon match.
+      for (int oy=-1;oy<=1;oy++) for (int ox=-1;ox<=1;ox++) {
+        int x=p[0]+1+ox, y=p[1]+1+oy;
+        if (x<0||y<0||x+24>b.Width||y+24>b.Height) continue;
+        int g=0, k=0, nn=0;
+        for (int yy=0;yy<24;yy++) for (int xx=0;xx<24;xx++) {
+          if (xx>=10 && yy>=13) continue;
+          Color q=b.GetPixel(x+xx,y+yy);
+          int d=Math.Abs(q.R-lureIcon[k]) + Math.Abs(q.G-lureIcon[k+1]) + Math.Abs(q.B-lureIcon[k+2]);
+          if (d<=30) g++;
+          k+=3; nn++;
+        }
+        if (g>good) { good=g; n=nn; }
       }
       if (bestG<0 || good*bestN>bestG*n) { bestG=good; bestN=n; bestR=r; bestC=c; }
     }
@@ -965,29 +981,33 @@ public class F17 {
   // {ok, titleMismatch, descMismatch, titleInk, descInk}.
   public static int[] LurePanel(Bitmap b) {
     NeedLureTpl();
-    int dx=DX(b), dy=DY(b);
-    int tx=780+dx, ty=272+dy, tm=0, ti=0;
-    for (int yy=0;yy<22;yy++) for (int xx=0;xx<149;xx++) {
-      int x=tx+xx, y=ty+yy; bool on=false;
-      if (x>=0&&y>=0&&x<b.Width&&y<b.Height) {
-        Color c=b.GetPixel(x,y);
-        on=(c.R>=50&&c.R<=135&&c.G>=140&&c.G<=215&&c.B>=220);
+    int dx=DXB(b), dy=DY(b);
+    int rtm=99999, rdm=99999, rti=0, rdi=0;
+    for (int oy=-1;oy<=1;oy++) for (int ox=-1;ox<=1;ox++) {
+      int tx=780+dx+ox, ty=272+dy+oy, tm=0, ti=0;
+      for (int yy=0;yy<22;yy++) for (int xx=0;xx<149;xx++) {
+        int x=tx+xx, y=ty+yy; bool on=false;
+        if (x>=0&&y>=0&&x<b.Width&&y<b.Height) {
+          Color c=b.GetPixel(x,y);
+          on=(c.R>=50&&c.R<=135&&c.G>=140&&c.G<=215&&c.B>=220);
+        }
+        if (on) ti++;
+        if (on != MaskBit(lureTitle, yy*149+xx)) tm++;
       }
-      if (on) ti++;
-      if (on != MaskBit(lureTitle, yy*149+xx)) tm++;
-    }
-    int qx=744+dx, qy=304+dy, dm=0, di=0;
-    for (int yy=0;yy<65;yy++) for (int xx=0;xx<193;xx++) {
-      int x=qx+xx, y=qy+yy; bool on=false;
-      if (x>=0&&y>=0&&x<b.Width&&y<b.Height) {
-        Color c=b.GetPixel(x,y);
-        on=(c.R>=170&&c.G>=170&&c.B>=170);
+      int qx=744+dx+ox, qy=304+dy+oy, dm=0, di=0;
+      for (int yy=0;yy<65;yy++) for (int xx=0;xx<193;xx++) {
+        int x=qx+xx, y=qy+yy; bool on=false;
+        if (x>=0&&y>=0&&x<b.Width&&y<b.Height) {
+          Color c=b.GetPixel(x,y);
+          on=(c.R>=170&&c.G>=170&&c.B>=170);
+        }
+        if (on) di++;
+        if (on != MaskBit(lureDesc, yy*193+xx)) dm++;
       }
-      if (on) di++;
-      if (on != MaskBit(lureDesc, yy*193+xx)) dm++;
+      if (tm+dm < rtm+rdm) { rtm=tm; rdm=dm; rti=ti; rdi=di; }
     }
-    bool ok = ti>=340 && ti<=560 && tm<=45 && di>=1100 && di<=1650 && dm<=120;
-    return new int[]{ok?1:0, tm, dm, ti, di};
+    bool ok = rti>=340 && rti<=560 && rtm<=45 && rdi>=1100 && rdi<=1650 && rdm<=120;
+    return new int[]{ok?1:0, rtm, rdm, rti, rdi};
   }
 
   static bool IsBorder(Color c) { return c.R>110 && c.R<190 && c.G>60 && c.G<125 && c.B>20 && c.B<100; }
@@ -2196,6 +2216,9 @@ while ((Get-Date) -lt $deadline) {
           }
           if (-not $okBag) {
             $lureFails++
+            # Encounter/animation transitions ignore I for a moment; retry soon
+            # instead of burning the 60 s gate on a transient screen.
+            $lureReadyAt = $nowL.AddSeconds(5)
             "$ts,lure_fail,$hp,$ds,-,inventory did not open" | Add-Content $LogPath
             "$ts LURE-FAIL inventory did not open"
           } elseif ($tBag -ge 40) {
