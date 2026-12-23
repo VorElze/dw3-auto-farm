@@ -29,14 +29,14 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 Versi terbaru: **[`v2.43`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.43)** -
 perbaikan **Farming 3Lure**: bot membaca dan memakai `Triple Lure (1h)` walau posisi ikon di inventory berubah-ubah dan walau lebar jendela ganjil (sebelumnya grid/panel meleset 1 px sehingga ikon dianggap tidak ada, `best=223`). Ikon tetap dicari di seluruh grid 10x6 dengan toleransi 1 px, judul + keterangan panel kanan tetap dicocokkan sebelum `Z`, kursor kembali ke slot 1, dan transisi encounter yang mengabaikan tombol `I` dicoba ulang 5 detik kemudian.
 
-Versi **stabil** saat ini: **[`v2.41`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.41)** -
-saat DS habis atau skill ditolak, kursor bar aksi dibaca dari bingkai sorot dan bergeser ke kiri sampai serangan biasa; auto-farm `A`-`D`.
+Versi **stabil** saat ini: **[`v2.43`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.43)** -
+perbaikan **Farming 3Lure** (jendela ganjil, ikon di posisi mana pun, panel kanan dicocokkan, retry transisi encounter, kursor kembali ke slot 1); auto-farm `A`-`D`.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
 jadi mudah memastikan file mana yang sedang jalan. Setiap versi yang dinyatakan
-stabil punya tag sendiri (`stable-v2.41`); tag stable tidak pernah dihapus atau
-dipindah, jadi versi stabil lama tetap bisa diambil dengan
-`git checkout stable-v2.41`. Tag lama `stable` tetap menunjuk v2.41. Versi lain
+stabil punya tag sendiri (`stable-v2.41`, `stable-v2.43`); tag stable tidak
+pernah dihapus atau dipindah, jadi versi stabil lama tetap bisa diambil dengan
+`git checkout stable-v2.41` sedangkan versi stabil saat ini `git checkout stable-v2.43`. Tag lama `stable` tetap menunjuk v2.41. Versi lain
 bisa diambil dengan `git checkout v2.0` atau dari halaman
 **[Releases](https://github.com/VorElze/dw3-auto-farm/releases)**.
 
