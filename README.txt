@@ -14,6 +14,9 @@ UNDUH
   Setiap rilis punya dw3-farm-gui.exe (portable, satu file, klik dua kali)
   dan dw3-auto-farm-vX.Y.zip (paket lengkap + sumber). Versi lama tetap bisa
   diunduh, jadi update bermasalah bisa dikembalikan ke rilis sebelumnya.
+  Versi yang dinyatakan stabil punya tag sendiri (stable-vX.Y), dan tag
+  stable versi lama tidak pernah dihapus atau dipindah. Jadi beberapa versi
+  bisa sama-sama bertanda stabil.
 
 CARA PAKAI
   1. Buka game, login, berdiri di area farm (misal Divermon Lake).

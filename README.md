@@ -33,9 +33,11 @@ Versi **stabil** saat ini: **[`v2.41`](https://github.com/VorElze/dw3-auto-farm/
 saat DS habis atau skill ditolak, kursor bar aksi dibaca dari bingkai sorot dan bergeser ke kiri sampai serangan biasa; auto-farm `A`-`D`.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
-jadi mudah memastikan file mana yang sedang jalan. Tag `stable` menunjuk rilis
-yang dinyatakan stabil (`git checkout stable`); versi lama bisa diambil dengan
-`git checkout v2.0` atau dari halaman
+jadi mudah memastikan file mana yang sedang jalan. Setiap versi yang dinyatakan
+stabil punya tag sendiri (`stable-v2.41`); tag stable tidak pernah dihapus atau
+dipindah, jadi versi stabil lama tetap bisa diambil dengan
+`git checkout stable-v2.41`. Tag lama `stable` tetap menunjuk v2.41. Versi lain
+bisa diambil dengan `git checkout v2.0` atau dari halaman
 **[Releases](https://github.com/VorElze/dw3-auto-farm/releases)**.
 
 ### Riwayat rilis

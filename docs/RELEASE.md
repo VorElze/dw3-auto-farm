@@ -44,6 +44,37 @@ memaket ulang `dw3-farm-gui.exe` + zip, lalu membuat atau memperbarui release.
 Ini yang dipakai untuk mengisi release `v2.4` dan `v2.5` yang sudah telanjur
 di-push tanpa release.
 
+## Menandai versi stabil (stable)
+
+Rilis baru belum otomatis dianggap stabil. Status stabil hanya diberikan bila
+pemilik proyek menyatakannya. Tanda stabil berlaku **per versi** dan tidak
+pernah dicabut dari versi lama:
+
+- Versi yang dinyatakan stabil mendapat tag annotated **baru** `stable-vX.Y`
+  pada commit tag `vX.Y`, lalu di-push ke `origin`.
+- Judul GitHub Release versi itu diubah menjadi
+  `dw3-auto-farm vX.Y (stable)`.
+- Tag stable lama dan tanda `(stable)` pada judul Release lama **tidak boleh
+  dihapus, dipindah, atau ditimpa**. Versi stabil berikutnya cukup menambah
+  tag `stable-vX.Y` baru, jadi beberapa versi bisa sama-sama bertanda stabil.
+- Tag `stable` tanpa versi adalah tag lama yang menunjuk v2.41; biarkan apa
+  adanya, jangan dipindah atau dihapus.
+
+Contoh untuk v2.41:
+
+```powershell
+git tag -a stable-v2.41 "v2.41^{commit}" -m "v2.41 stable"
+git push origin stable-v2.41
+gh release edit v2.41 --title "dw3-auto-farm v2.41 (stable)"
+```
+
+Verifikasi:
+
+```powershell
+git ls-remote --tags origin | Select-String 'stable'
+gh release list --limit 10
+```
+
 ## Yang dilakukan skrip
 
 1. Cek repo bersih dan sedang di `main` (mode normal).

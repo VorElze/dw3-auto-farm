@@ -98,6 +98,20 @@ battle bersalju.
    .\scripts\release.ps1 -Version 2.4 -Existing
    ```
 
+8. **Tanda stabil berlaku per versi dan tidak pernah dicabut.**
+   - Rilis baru belum otomatis stabil. Status stabil hanya diberikan kalau
+     pemilik proyek menyatakannya.
+   - Setiap versi yang dinyatakan stabil mendapat tag annotated **baru**
+     `stable-vX.Y` pada commit tag `vX.Y` (contoh: `stable-v2.41`), di-push ke
+     `origin`, dan judul GitHub Release-nya diubah menjadi
+     `dw3-auto-farm vX.Y (stable)`.
+   - Tag stable versi lama dan tanda `(stable)` pada judul Release lama
+     **tidak boleh dihapus, dipindah, atau ditimpa**. Versi stabil berikutnya
+     cukup menambah tag `stable-vX.Y` baru, jadi beberapa versi bisa
+     sama-sama bertanda stabil.
+   - Tag `stable` tanpa versi adalah tag lama yang menunjuk v2.41; biarkan
+     apa adanya, jangan dipindah atau dihapus.
+
 ## Versi
 
 - `X.Y` minor: perubahan perilaku, tampilan, atau perbaikan bug.
