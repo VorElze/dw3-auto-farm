@@ -26,8 +26,11 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 
 ## Versi
 
-Versi terbaru dan **stabil** saat ini: **[`v2.42`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.42)** -
+Versi terbaru: **[`v2.42`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.42)** -
 mode **Farming 3Lure**: farm `A`-`D` seperti biasa plus pemakaian otomatis `Triple Lure (1h)` dari inventory hanya saat timer durasi di atas-tengah layar sudah tidak aktif; ikon dicari di grid (posisi bebas) dan judul + keterangan panel kanan dicocokkan sebelum `Z`; timer masih aktif = tas tidak dibuka, kursor kembali ke slot 1, anti-spam.
+
+Versi **stabil** saat ini: **[`v2.41`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.41)** -
+saat DS habis atau skill ditolak, kursor bar aksi dibaca dari bingkai sorot dan bergeser ke kiri sampai serangan biasa; auto-farm `A`-`D`.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
 jadi mudah memastikan file mana yang sedang jalan. Tag `stable` menunjuk rilis
@@ -39,8 +42,8 @@ yang dinyatakan stabil (`git checkout stable`); versi lama bisa diambil dengan
 
 | Versi | Sorotan |
 |---|---|
-| `v2.42` | **Stable.** Mode **Farming 3Lure**: farm `A`-`D` seperti biasa plus pemakaian otomatis `Triple Lure (1h)` dari inventory hanya saat timer durasi di atas-tengah layar sudah tidak aktif. Selama timer aktif tas tidak dibuka. Ikon Triple Lure dicari di seluruh grid 10x6 (posisinya boleh berubah), sorotan slot dibaca dari bingkai cyan, judul dan keterangan di panel kanan dicocokkan sebelum satu kali `Z`; kursor dikembalikan ke slot 1 sebelum tas ditutup. Jeda 60 detik / 5 menit mencegah spam dan heal tetap aman. Geometri panel tas kini mengikuti ukuran jendela (PrintWindow/BitBlt). |
-| `v2.41` | Saat DS habis atau skill ditolak, bot membaca bingkai sorot slot di bar aksi (7 atau 9 slot) lalu menggeser kursor ke kiri melewati skill sampai serangan biasa; tidak pernah mengarah ke Tukar/devolve/Kabur. Geometri bar memakai toleransi tan ketat agar latar gurun tidak dikira bar. Berlaku di battle farm dan mancing. |
+| `v2.42` | Mode **Farming 3Lure**: farm `A`-`D` seperti biasa plus pemakaian otomatis `Triple Lure (1h)` dari inventory hanya saat timer durasi di atas-tengah layar sudah tidak aktif. Selama timer aktif tas tidak dibuka. Ikon Triple Lure dicari di seluruh grid 10x6 (posisinya boleh berubah), sorotan slot dibaca dari bingkai cyan, judul dan keterangan di panel kanan dicocokkan sebelum satu kali `Z`; kursor dikembalikan ke slot 1 sebelum tas ditutup. Jeda 60 detik / 5 menit mencegah spam dan heal tetap aman. Geometri panel tas kini mengikuti ukuran jendela (PrintWindow/BitBlt). |
+| `v2.41` | **Stable.** Saat DS habis atau skill ditolak, bot membaca bingkai sorot slot di bar aksi (7 atau 9 slot) lalu menggeser kursor ke kiri melewati skill sampai serangan biasa; tidak pernah mengarah ke Tukar/devolve/Kabur. Geometri bar memakai toleransi tan ketat agar latar gurun tidak dikira bar. Berlaku di battle farm dan mancing. |
 | `v2.40` | Partner yang kena Bisu/silence terdeteksi dari slot skill yang redup di bar aksi (7 atau 9 slot): bot hanya menekan serangan biasa, tidak menggeser/mengulang skill, tidak devolve, dan menangani frame gelap dengan serangan biasa. Skill kembali normal setelah slot menyala. |
 | `v2.39` | Skill tidak lagi turun ke serangan biasa saat bacaan DS telat: penurunan HP musuh ikut dihitung sebagai skill terpakai, dan bacaan diulang sampai ~2,5 detik. |
 | `v2.38` | Heal membaca baris HP berwarna merah (HP rendah) di daftar `PAKAI KE SIAPA?`, jadi semua digimon yang belum hijau ikut diheal dan satu baris bermasalah tidak menghentikan baris lain. |
