@@ -26,8 +26,8 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 
 ## Versi
 
-Versi terbaru: **[`v2.43`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.43)** -
-perbaikan **Farming 3Lure**: bot membaca dan memakai `Triple Lure (1h)` walau posisi ikon di inventory berubah-ubah dan walau lebar jendela ganjil (sebelumnya grid/panel meleset 1 px sehingga ikon dianggap tidak ada, `best=223`). Ikon tetap dicari di seluruh grid 10x6 dengan toleransi 1 px, judul + keterangan panel kanan tetap dicocokkan sebelum `Z`, kursor kembali ke slot 1, dan transisi encounter yang mengabaikan tombol `I` dicoba ulang 5 detik kemudian.
+Versi terbaru: **[`v2.44`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.44)** -
+mode **Trade**: menu `TRADE` di GUI menampilkan pilihan jumlah jual `+1` / `+5` / `+10` / `+50` / `+100` / `+1000`. Pilih salah satu, lalu tekan **Enter / OK** (tombol besar berubah jadi `TAMBAH ITEM +N`) dan bot mengirim tombol **panah kanan** ke jendela DW3 Online sebanyak N kali — satu tekan = satu item lewat stepper `Banyak`, sama dengan tombol `+` di pasar tab **Jual**. Pasar tetap dibuka manual, bot tidak memakai mouse, Z, atau Enter ke game, dan berhenti sendiri setelah N tekan.
 
 Versi **stabil** saat ini: **[`v2.43`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.43)** -
 perbaikan **Farming 3Lure** (jendela ganjil, ikon di posisi mana pun, panel kanan dicocokkan, retry transisi encounter, kursor kembali ke slot 1); auto-farm `A`-`D`.
@@ -44,6 +44,7 @@ bisa diambil dengan `git checkout v2.0` atau dari halaman
 
 | Versi | Sorotan |
 |---|---|
+| `v2.44` | Mode **Trade** (`-Trade N`): menu `TRADE` di GUI menampilkan pilihan jumlah jual `+1`, `+5`, `+10`, `+50`, `+100`, `+1000`. Setelah dipilih lalu Enter/OK, bot mengirim tombol **panah kanan** (`VK 0x27`, scan `0x4D`, extended) ke jendela DW3 Online sebanyak N kali dengan jeda ~105 ms, sama seperti menekan tombol `+` pada stepper `Banyak` di pasar tab **Jual** (satu tekan = satu item). Tidak memakai mouse/klik, tidak mengirim Z/Enter, dan berhenti sendiri setelah N tekan; kemajuan dicatat tiap 25 tekan di `logs\trade-*.log`. |
 | `v2.43` | Perbaikan **Farming 3Lure** tidak membaca/memakai Triple Lure: pada jendela berlebar ganjil geometri grid dan panel kanan tas bergeser 1 px (`best=223`, di bawah ambang 60%), sehingga item di posisi mana pun tidak terdeteksi. Offset tas kini dibulatkan floor dan pencocokan ikon + panel kanan mencoba pergeseran 1 px; posisi ikon tetap dicari di seluruh grid 10x6 dan judul + keterangan panel harus cocok sebelum `Z`. Percobaan buka tas saat transisi encounter diulang 5 detik kemudian. |
 | `v2.42` | Mode **Farming 3Lure**: farm `A`-`D` seperti biasa plus pemakaian otomatis `Triple Lure (1h)` dari inventory hanya saat timer durasi di atas-tengah layar sudah tidak aktif. Selama timer aktif tas tidak dibuka. Ikon Triple Lure dicari di seluruh grid 10x6 (posisinya boleh berubah), sorotan slot dibaca dari bingkai cyan, judul dan keterangan di panel kanan dicocokkan sebelum satu kali `Z`; kursor dikembalikan ke slot 1 sebelum tas ditutup. Jeda 60 detik / 5 menit mencegah spam dan heal tetap aman. Geometri panel tas kini mengikuti ukuran jendela (PrintWindow/BitBlt). |
 | `v2.41` | **Stable.** Saat DS habis atau skill ditolak, bot membaca bingkai sorot slot di bar aksi (7 atau 9 slot) lalu menggeser kursor ke kiri melewati skill sampai serangan biasa; tidak pernah mengarah ke Tukar/devolve/Kabur. Geometri bar memakai toleransi tan ketat agar latar gurun tidak dikira bar. Berlaku di battle farm dan mancing. |
@@ -128,8 +129,15 @@ Isinya:
   BOT** (merah) selama bot jalan, sama seperti menutup jendela bot
 - **F9** — hotkey global mulai / hentikan bot, bekerja walau GUI tidak fokus
   (misalnya saat game aktif). **Enter** juga toggle saat GUI fokus
-- **FARM / MANCING / 3LURE** — pilih mode sebelum start (segmented control,
-  tombol angka `1`/`2`/`3`)
+- **FARM / MANCING / 3LURE / TRADE** — pilih mode sebelum start (segmented control,
+  tombol angka `1`/`2`/`3`/`4`)
+- **TRADE** — menu khusus jual item: setelah `TRADE` dipilih (atau tekan `4`),
+  muncul pilihan jumlah jual `+1` / `+5` / `+10` / `+50` / `+100` / `+1000`.
+  Buka dulu pasar DW3 di tab **Jual** dengan item terpilih, pilih jumlah, lalu
+  tekan **Enter / OK** (tombol besar bertuliskan `TAMBAH ITEM +N`): bot mengirim
+  panah kanan sebanyak N kali sehingga stepper `Banyak` bertambah N item, sama
+  seperti tombol `+`. Tidak ada klik mouse dan tidak ada Z/Enter yang dikirim ke
+  game; bot berhenti sendiri setelah N tekan (log `logs\trade-*.log`).
 - **TAP JALAN** — slider 40–400 ms, default 150
 - **DURASI** — stepper menit, `∞` = tanpa batas
 - **LOG AKTIVITAS** — keluaran bot (HP/DS, aksi, battle, heal) plus baris

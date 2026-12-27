@@ -31,6 +31,10 @@ CARA PAKAI
       Tampilannya seperti terminal Digivice DW3: panel navy, aksen cyan,
       tombol emas, meter HP/DS bersegmen, log aktivitas hidup.
         FARM / MANCING / 3LURE     : pilih mode sebelum start
+        TRADE                      : jumlah jual +1/+5/+10/+50/+100/+1000;
+                                     pilih lalu Enter/OK, bot mengirim panah
+                                     kanan N kali di pasar tab Jual (sama
+                                     dengan tombol + pada stepper Banyak)
         TAP JALAN                  : slider 40..400 ms, default 150
         DURASI                     : stepper menit, "tak hingga" = tanpa batas
         MULAI ... / HENTIKAN BOT   : satu tombol besar, berubah saat jalan
@@ -41,6 +45,13 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.44: mode Trade - menu TRADE di GUI menampilkan pilihan jumlah jual
+      +1, +5, +10, +50, +100, +1000. Setelah dipilih lalu Enter/OK, bot
+      mengirim tombol panah kanan ke jendela DW3 Online sebanyak N kali
+      (jeda ~105 ms), sama seperti menekan tombol + pada stepper Banyak di
+      pasar tab Jual. Pasar dibuka manual; bot tidak memakai mouse, Z, atau
+      Enter, berhenti sendiri setelah N tekan, dan mencatat kemajuan tiap
+      25 tekan di logs\trade-*.log.
       v2.43: perbaikan 3Lure tidak membaca/memakai Triple Lure. Jendela
       berlebar ganjil membuat grid dan panel kanan tas bergeser 1 px
       sehingga ikon di posisi mana pun hanya cocok 223/422 piksel dan

@@ -20,7 +20,11 @@
   # "3,2" opens slot 3 (V-Breath) and falls back to slot 2 (Hammer Punch).
   [string]$SkillSlots = "3,2",
   # Dead turns a skill slot may cost before the ladder drops one rung to the left.
-  [int]$SkillTries = 2
+  [int]$SkillTries = 2,
+  # Trade mode: press the Right arrow in the game market (tab Jual) N times.
+  # One press adds one item through the "Banyak" stepper, same as its + button.
+  # 0 = normal farm/fishing bot. Clamped to 1..1000.
+  [int]$Trade = 0
 )
 $ErrorActionPreference = "Stop"
 # Bumped every time the shipped behaviour changes, so a log or a console banner
@@ -245,7 +249,13 @@ $ErrorActionPreference = "Stop"
 # kini memakai pembulatan floor (DXB) dan pencocokan ikon/panel mencoba
 # pergeseran 1 px di keempat arah. Saat transisi encounter mengabaikan tombol I,
 # percobaan ulang dipercepat 5 dtk, bukan menunggu 60 dtk.
-$BotVersion = "2.43"
+# v2.44 = mode Trade (-Trade N): bot mengirim tombol panah kanan (VK 0x27, scan
+# 0x4D, extended) ke jendela DW3 Online sebanyak N kali (1..1000, jeda 60 ms di
+# luar hold 45 ms Key). Di pasar tab Jual satu tekan panah kanan = satu item
+# lewat stepper "Banyak", sama dengan tombol +; tidak ada klik mouse, Z, Enter,
+# maupun screenshot. Menu TRADE di GUI memberi pilihan +1/+5/+10/+50/+100/+1000
+# lalu Enter/OK menjalankan sesi ini; log trade-*.log mencatat tiap 25 tekan.
+$BotVersion = "2.44"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -1291,9 +1301,40 @@ if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
   New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 }
 "hwnd=$h log=$LogPath"
-"dw3-auto-farm v$BotVersion  mode=" + $(if ($Fish) { "FISH (diam di tepi air, cast otomatis)" } elseif ($Lure) { "FARMING 3LURE (A-D + Triple Lure 1h otomatis saat timer atas-tengah tidak aktif)" } else { "FARM (A-D)" }) + `
+"dw3-auto-farm v$BotVersion  mode=" + $(if ($Trade -gt 0) { "TRADE (arah kanan x$Trade di pasar tab Jual)" } elseif ($Fish) { "FISH (diam di tepi air, cast otomatis)" } elseif ($Lure) { "FARMING 3LURE (A-D + Triple Lure 1h otomatis saat timer atas-tengah tidak aktif)" } else { "FARM (A-D)" }) + `
   "  durasi=" + $(if ($Seconds -le 0) { "tanpa batas (Ctrl+C untuk berhenti)" } else { "$([int]($Seconds/60)) menit" })
 "time,event,hp,ds,plate,note" | Set-Content $LogPath
+
+# --- Trade mode -------------------------------------------------------------
+# The market's "Banyak" stepper (tab Jual) adds one item per Right arrow press
+# while an item is selected; the owner confirmed 27 Dec 2026 that the + button
+# is keyboard driven with Right. Only Right is posted here (VK 0x27, scan 0x4D,
+# extended): no mouse, no Z, no Enter, and the market is opened by the player.
+# Trade mode does not capture the screen or fight; it is a finite key burst that
+# ends by itself (and by Ctrl+C / GUI stop, which releases Right via key-up).
+if ($Trade -gt 0) {
+  $tradeN = [Math]::Max(1, [Math]::Min(1000, $Trade))
+  $tStart = Get-Date
+  $ts = $tStart.ToString("HH:mm:ss")
+  "$ts TRADE arah kanan x$tradeN - buka pasar DW3 tab Jual dengan item terpilih"
+  Start-Sleep -Milliseconds 450
+  $sent = 0
+  for ($i = 1; $i -le $tradeN; $i++) {
+    [F17]::Key($h, 0x27, 0x4D, $true)
+    $sent++
+    if (($i % 25) -eq 0 -or $i -eq $tradeN) {
+      $tn = (Get-Date).ToString("HH:mm:ss")
+      "$tn TRADE tambah item $i/$tradeN"
+      "$tn,trade_add,$i,$tradeN,-,arah kanan" | Add-Content $LogPath
+    }
+    if ($i -lt $tradeN) { Start-Sleep -Milliseconds 60 }
+  }
+  $tEnd = Get-Date
+  $te = $tEnd.ToString("HH:mm:ss")
+  "$te TRADE selesai: $sent tekan arah kanan dalam $([int]($tEnd - $tStart).TotalSeconds) dtk"
+  "$te,trade_done,$sent,$tradeN,-,selesai" | Add-Content $LogPath
+  exit 0
+}
 
 # One field tap: short, and the next key is always the opposite direction
 # (W->S, A->D) so the character jitters in place. The old 700 ms legs walked a
