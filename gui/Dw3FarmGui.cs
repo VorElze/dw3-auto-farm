@@ -10,9 +10,12 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 namespace Dw3FarmGui
@@ -34,8 +37,286 @@ namespace Dw3FarmGui
     }
   }
 
+  // Auto-update feed: only releases whose GitHub title contains "(stable)"
+  // qualify, so a newer work-in-progress release never replaces a stable GUI.
+  static class Updater
+  {
+    const string ApiUrl = "https://api.github.com/repos/VorElze/dw3-auto-farm/releases?per_page=30";
+    const string AssetName = "dw3-farm-gui.exe";
+
+    public sealed class ReleaseInfo
+    {
+      public Version Version;
+      public string Tag = "";
+      public string Url = "";
+      public string Digest = "";
+      public long Size;
+    }
+
+    static Updater()
+    {
+      try { ServicePointManager.SecurityProtocol = ServicePointManager.SecurityProtocol | (SecurityProtocolType)3072; }
+      catch { }
+    }
+
+    static string Field(Dictionary<string, object> d, string key)
+    {
+      object v;
+      if (d != null && d.TryGetValue(key, out v) && v != null) return v.ToString();
+      return "";
+    }
+
+    static bool Flag(Dictionary<string, object> d, string key)
+    {
+      object v;
+      if (d != null && d.TryGetValue(key, out v) && v is bool) return (bool)v;
+      return false;
+    }
+
+    static HttpWebRequest Request(string url, int timeoutMs)
+    {
+      HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+      req.UserAgent = "dw3-auto-farm-updater";
+      req.Timeout = timeoutMs;
+      req.ReadWriteTimeout = timeoutMs;
+      req.AllowAutoRedirect = true;
+      try { req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate; }
+      catch { }
+      return req;
+    }
+
+    static string GetText(string url)
+    {
+      HttpWebRequest req = Request(url, 8000);
+      req.Accept = "application/vnd.github+json";
+      using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+      using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+        return sr.ReadToEnd();
+    }
+
+    public static ReleaseInfo LatestStable(string current)
+    {
+      Version cur;
+      if (!Version.TryParse(current, out cur)) cur = null;
+      JavaScriptSerializer js = new JavaScriptSerializer();
+      js.MaxJsonLength = 4 * 1024 * 1024;
+      object[] list = js.DeserializeObject(GetText(ApiUrl)) as object[];
+      if (list == null) return null;
+      ReleaseInfo best = null;
+      foreach (object o in list)
+      {
+        Dictionary<string, object> rel = o as Dictionary<string, object>;
+        if (rel == null) continue;
+        if (Flag(rel, "draft") || Flag(rel, "prerelease")) continue;
+        string title = Field(rel, "name");
+        if (title.IndexOf("(stable)", StringComparison.OrdinalIgnoreCase) < 0) continue;
+        string tag = Field(rel, "tag_name");
+        Version ver;
+        if (!Version.TryParse(tag.TrimStart('v', 'V'), out ver)) continue;
+        if (cur != null && ver.CompareTo(cur) <= 0) continue;
+        object[] assets = rel.ContainsKey("assets") ? rel["assets"] as object[] : null;
+        if (assets == null) continue;
+        foreach (object ao in assets)
+        {
+          Dictionary<string, object> asset = ao as Dictionary<string, object>;
+          if (asset == null) continue;
+          if (!string.Equals(Field(asset, "name"), AssetName, StringComparison.OrdinalIgnoreCase)) continue;
+          string url = Field(asset, "browser_download_url");
+          if (url.Length == 0) continue;
+          ReleaseInfo info = new ReleaseInfo();
+          info.Version = ver;
+          info.Tag = tag;
+          info.Url = url;
+          info.Digest = Field(asset, "digest");
+          long size;
+          if (long.TryParse(Field(asset, "size"), out size)) info.Size = size;
+          if (best == null || ver.CompareTo(best.Version) > 0) best = info;
+          break;
+        }
+      }
+      return best;
+    }
+
+    static string Sha256(string path)
+    {
+      using (SHA256 sha = SHA256.Create())
+      using (FileStream fs = File.OpenRead(path))
+      {
+        byte[] h = sha.ComputeHash(fs);
+        StringBuilder sb = new StringBuilder(h.Length * 2);
+        foreach (byte b in h) sb.Append(b.ToString("x2"));
+        return sb.ToString();
+      }
+    }
+
+    static string QuoteArg(string s)
+    {
+      return "\"" + (s ?? "").Replace("\"", "\\\"") + "\"";
+    }
+
+    // Windows 10/11 ships curl.exe. HttpWebRequest on .NET Framework 4 crawls
+    // on GitHub's release CDN (measured 10-50 KB/s here, curl 0.6 s), so try
+    // curl first and keep the managed request only as a fallback.
+    static bool CurlDownload(string url, string path, out string error)
+    {
+      error = "";
+      try
+      {
+        ProcessStartInfo psi = new ProcessStartInfo("curl.exe",
+          "-fsSL --retry 2 --connect-timeout 10 --max-time 75 -o " + QuoteArg(path) + " " + QuoteArg(url));
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.RedirectStandardError = true;
+        Process p = new Process();
+        p.StartInfo = psi;
+        try { p.Start(); }
+        catch (Exception ex) { error = ex.Message; return false; }
+        string err = p.StandardError.ReadToEnd();
+        if (!p.WaitForExit(90000))
+        {
+          try { p.Kill(); } catch { }
+          error = "curl timeout";
+          return false;
+        }
+        if (p.ExitCode != 0)
+        {
+          error = err.Trim();
+          if (error.Length == 0) error = "curl exit " + p.ExitCode;
+          return false;
+        }
+        return File.Exists(path) && new FileInfo(path).Length > 0;
+      }
+      catch (Exception ex) { error = ex.Message; return false; }
+    }
+
+    static void NetDownload(string url, string path)
+    {
+      HttpWebRequest req = Request(url, 60000);
+      req.ReadWriteTimeout = 60000;
+      using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+      using (Stream src = resp.GetResponseStream())
+      using (FileStream dst = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+      {
+        byte[] buf = new byte[65536];
+        int n;
+        long total = 0;
+        while ((n = src.Read(buf, 0, buf.Length)) > 0)
+        {
+          dst.Write(buf, 0, n);
+          total += n;
+          if (total > 32L * 1024 * 1024) throw new Exception("ukuran file update terlalu besar");
+        }
+      }
+    }
+
+    public static string DownloadVerified(ReleaseInfo rel, string dest)
+    {
+      string part = dest + ".part";
+      try { if (File.Exists(part)) File.Delete(part); } catch { }
+      string curlErr;
+      if (!CurlDownload(rel.Url, part, out curlErr))
+      {
+        try { if (File.Exists(part)) File.Delete(part); } catch { }
+        try { NetDownload(rel.Url, part); }
+        catch (Exception ex)
+        {
+          try { if (File.Exists(part)) File.Delete(part); } catch { }
+          string msg = ex.Message;
+          if (curlErr.Length > 0) msg = curlErr + "; cadangan: " + msg;
+          throw new Exception(msg);
+        }
+      }
+      try
+      {
+        FileInfo fi = new FileInfo(part);
+        if (fi.Length < 65536) throw new Exception("file update terlalu kecil");
+        if (rel.Size > 0 && fi.Length != rel.Size) throw new Exception("ukuran file update tidak cocok");
+        byte[] head = new byte[2];
+        using (FileStream fs = File.OpenRead(part))
+          if (fs.Read(head, 0, 2) != 2 || head[0] != (byte)'M' || head[1] != (byte)'Z')
+            throw new Exception("file update bukan aplikasi Windows");
+        string expected = (rel.Digest ?? "").Trim();
+        if (expected.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) expected = expected.Substring(7);
+        if (expected.Length > 0 && !string.Equals(Sha256(part), expected, StringComparison.OrdinalIgnoreCase))
+          throw new Exception("checksum file update tidak cocok");
+        if (File.Exists(dest)) File.Delete(dest);
+        File.Move(part, dest);
+        return dest;
+      }
+      catch
+      {
+        try { if (File.Exists(part)) File.Delete(part); } catch { }
+        throw;
+      }
+    }
+
+    static bool CanWrite(string dir)
+    {
+      try
+      {
+        string probe = Path.Combine(dir, ".dw3-update-test-" + Process.GetCurrentProcess().Id);
+        File.WriteAllText(probe, "ok");
+        File.Delete(probe);
+        return true;
+      }
+      catch { return false; }
+    }
+
+    static string Ps(string s) { return "'" + (s ?? "").Replace("'", "''") + "'"; }
+
+    public static bool LaunchReplaceAndRestart(string downloaded, string target, out string error)
+    {
+      error = "";
+      try
+      {
+        string dir = Path.GetDirectoryName(target);
+        if (!CanWrite(dir)) { error = "folder aplikasi tidak bisa ditulis"; return false; }
+        int pid = Process.GetCurrentProcess().Id;
+        string script = Path.Combine(Path.GetTempPath(), "dw3-update-" + pid + ".ps1");
+        string stage = target + ".new";
+        string body =
+          "$ErrorActionPreference = 'SilentlyContinue'\r\n" +
+          "$oldPid = " + pid + "\r\n" +
+          "for ($i = 0; $i -lt 150; $i++) {\r\n" +
+          "  if (-not (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) { break }\r\n" +
+          "  Start-Sleep -Milliseconds 200\r\n" +
+          "}\r\n" +
+          "Start-Sleep -Milliseconds 350\r\n" +
+          "$tmp = " + Ps(downloaded) + "\r\n" +
+          "$target = " + Ps(target) + "\r\n" +
+          "$stage = " + Ps(stage) + "\r\n" +
+          "$ok = $false\r\n" +
+          "for ($i = 0; $i -lt 60; $i++) {\r\n" +
+          "  try {\r\n" +
+          "    Copy-Item -LiteralPath $tmp -Destination $stage -Force -ErrorAction Stop\r\n" +
+          "    Move-Item -LiteralPath $stage -Destination $target -Force -ErrorAction Stop\r\n" +
+          "    $ok = $true\r\n" +
+          "    break\r\n" +
+          "  } catch { Start-Sleep -Milliseconds 500 }\r\n" +
+          "}\r\n" +
+          "Remove-Item -LiteralPath $tmp -Force\r\n" +
+          "Remove-Item -LiteralPath $stage -Force\r\n" +
+          "try { Set-Location -LiteralPath " + Ps(dir) + " } catch { }\r\n" +
+          "try { Start-Process -FilePath $target } catch { }\r\n" +
+          "try { Remove-Item -LiteralPath $PSCommandPath -Force } catch { }\r\n";
+        // BOM: Windows PowerShell 5.1 needs it to read non-ASCII paths.
+        File.WriteAllText(script, body, new UTF8Encoding(true));
+        ProcessStartInfo psi = new ProcessStartInfo("powershell.exe",
+          "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"");
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.WorkingDirectory = dir;
+        Process.Start(psi);
+        return true;
+      }
+      catch (Exception ex) { error = ex.Message; return false; }
+    }
+  }
+
   sealed class MainForm : Form
   {
+    const string AppVersion = "2.45";
+
     // ------------------------------------------------------------------ palette
     static readonly Color Bg0 = Color.FromArgb(5, 9, 18);
     static readonly Color Bg1 = Color.FromArgb(10, 22, 38);
@@ -90,6 +371,7 @@ namespace Dw3FarmGui
     int encounters, actions;
     bool gameUp;
     bool confirmClose, closeAllowed;
+    bool updating;
     bool hotAction, pressAction;
     bool hotFolder, hotClose, hotMin, hotFarm, hotFish, hotLure, hotTrade;
     int hotChip = -1;
@@ -214,6 +496,7 @@ namespace Dw3FarmGui
         int pref = 2; // DWMWCP_ROUND
         try { DwmSetWindowAttribute(Handle, 33, ref pref, 4); } catch { }
         gameUp = FindWindow(null, "DW3 Online") != IntPtr.Zero;
+        StartUpdateCheck();
       };
     }
 
@@ -468,7 +751,104 @@ namespace Dw3FarmGui
       Invalidate();
     }
 
+    // ------------------------------------------------------------------- update
+    void SafeUi(Action a)
+    {
+      try
+      {
+        if (IsHandleCreated && !IsDisposed) BeginInvoke(a);
+      }
+      catch { }
+    }
+
+    void StartUpdateCheck()
+    {
+      System.Threading.Thread t = new System.Threading.Thread(delegate()
+      {
+        Updater.ReleaseInfo rel;
+        try { rel = Updater.LatestStable(AppVersion); }
+        catch { return; } // offline / rate limit: start normally, silent
+        if (rel == null) return;
+        SafeUi(delegate
+        {
+          Say("UPDATE v" + rel.Version + " tersedia, mengunduh...", Cyan);
+          Invalidate();
+        });
+        string tmp = Path.Combine(Path.GetTempPath(), "dw3-auto-farm-update-" + rel.Version + ".exe");
+        try { Updater.DownloadVerified(rel, tmp); }
+        catch (Exception ex)
+        {
+          SafeUi(delegate
+          {
+            Say("UPDATE gagal: " + ex.Message, Red);
+            Invalidate();
+          });
+          return;
+        }
+        SafeUi(delegate { ApplyUpdate(rel, tmp); });
+      });
+      t.IsBackground = true;
+      t.Start();
+    }
+
+    void ApplyUpdate(Updater.ReleaseInfo rel, string tmp)
+    {
+      if (updating) return;
+      if (Busy || starting)
+      {
+        try { File.Delete(tmp); } catch { }
+        Notify("Update v" + rel.Version + " siap - tutup lalu buka GUI lagi");
+        return;
+      }
+      string err;
+      if (!Updater.LaunchReplaceAndRestart(tmp, Application.ExecutablePath, out err))
+      {
+        try { File.Delete(tmp); } catch { }
+        Notify("Update v" + rel.Version + " gagal: " + err);
+        Say("UPDATE gagal: " + err, Red);
+        Invalidate();
+        return;
+      }
+      updating = true;
+      Say("UPDATE v" + rel.Version + " siap, restart GUI...", Green);
+      Invalidate();
+      Refresh();
+      System.Threading.Thread.Sleep(300);
+      closeAllowed = true;
+      Close();
+    }
+
     // ----------------------------------------------------------------------- bot
+    static bool ScriptCurrent(string path)
+    {
+      try
+      {
+        string ver = null;
+        using (StreamReader sr = new StreamReader(path, Encoding.UTF8, true))
+        {
+          for (int i = 0; i < 600; i++)
+          {
+            string line = sr.ReadLine();
+            if (line == null) break;
+            int m = line.IndexOf("$BotVersion", StringComparison.Ordinal);
+            if (m < 0) continue;
+            int q1 = line.IndexOf('"', m);
+            if (q1 >= 0)
+            {
+              int q2 = line.IndexOf('"', q1 + 1);
+              if (q2 > q1) ver = line.Substring(q1 + 1, q2 - q1 - 1).Trim();
+            }
+            break;
+          }
+        }
+        Version ext, gui;
+        if (!Version.TryParse((ver ?? "").TrimStart('v', 'V'), out ext)) return false;
+        if (!Version.TryParse(AppVersion, out gui)) return true;
+        return ext.CompareTo(gui) >= 0;
+      }
+      catch { return false; }
+    }
+
     string ScriptPath()
     {
       string dir = Path.GetDirectoryName(Application.ExecutablePath);
@@ -477,7 +857,10 @@ namespace Dw3FarmGui
         Path.Combine(dir, "dw3-farm.ps1"),
         Path.Combine(Path.Combine(dir, ".."), "dw3-farm.ps1")
       };
-      foreach (string c in candidates) if (File.Exists(c)) return Path.GetFullPath(c);
+      // An external script is used only when it is at least as new as this GUI.
+      // An old ps1 left from an unpacked zip must not shadow the script embedded
+      // in an auto-updated exe.
+      foreach (string c in candidates) if (File.Exists(c) && ScriptCurrent(c)) return Path.GetFullPath(c);
 
       Assembly asm = Assembly.GetExecutingAssembly();
       using (Stream s = asm.GetManifestResourceStream("dw3-farm.ps1"))
@@ -491,7 +874,7 @@ namespace Dw3FarmGui
       }
     }
 
-    void Toggle() { if (Busy) StopBot(); else StartBot(); }
+    void Toggle() { if (updating) return; if (Busy) StopBot(); else StartBot(); }
 
     void StartBot()
     {
@@ -1485,7 +1868,7 @@ namespace Dw3FarmGui
 
       TxtT(g, "DW3 AUTO FARM", fTag, Color.FromArgb(150, Muted), 22, 478, 1.2f);
       float fw = TrackWidth(g, "DW3 AUTO FARM", fTag, 1.2f);
-      TxtT(g, "GUI v2.44", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
+      TxtT(g, "GUI v2.45", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
 
       if (lastEvent.Length > 0)
       {

@@ -255,7 +255,10 @@ $ErrorActionPreference = "Stop"
 # lewat stepper "Banyak", sama dengan tombol +; tidak ada klik mouse, Z, Enter,
 # maupun screenshot. Menu TRADE di GUI memberi pilihan +1/+5/+10/+50/+100/+1000
 # lalu Enter/OK menjalankan sesi ini; log trade-*.log mencatat tiap 25 tekan.
-$BotVersion = "2.44"
+# v2.45 = GUI auto-update ke rilis "(stable)" terbaru lalu restart exe. Engine
+# tidak berubah; versi disamakan agar skrip eksternal lama tidak menimpa skrip
+# tertanam di exe yang baru di-update.
+$BotVersion = "2.45"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;

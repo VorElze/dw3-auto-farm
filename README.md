@@ -26,17 +26,18 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 
 ## Versi
 
-Versi terbaru: **[`v2.44`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.44)** -
-mode **Trade**: menu `TRADE` di GUI menampilkan pilihan jumlah jual `+1` / `+5` / `+10` / `+50` / `+100` / `+1000`. Pilih salah satu, lalu tekan **Enter / OK** (tombol besar berubah jadi `TAMBAH ITEM +N`) dan bot mengirim tombol **panah kanan** ke jendela DW3 Online sebanyak N kali — satu tekan = satu item lewat stepper `Banyak`, sama dengan tombol `+` di pasar tab **Jual**. Pasar tetap dibuka manual, bot tidak memakai mouse, Z, atau Enter ke game, dan berhenti sendiri setelah N tekan.
+Versi terbaru: **[`v2.45`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.45)** -
+**auto-update GUI**: setiap `dw3-farm-gui.exe` dibuka, GUI mengecek rilis GitHub berjudul `(stable)` terbaru. Jika versinya lebih baru, `dw3-farm-gui.exe` baru diunduh, diverifikasi (ukuran, header PE, SHA-256 `digest` GitHub), dipasang setelah proses lama keluar, lalu GUI dijalankan ulang otomatis. Offline atau belum ada stable baru = GUI langsung jalan normal. Rilis baru tidak otomatis dianggap stable; hanya rilis berjudul `(stable)` yang dipakai.
 
-Versi **stabil** saat ini: **[`v2.43`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.43)** -
-perbaikan **Farming 3Lure** (jendela ganjil, ikon di posisi mana pun, panel kanan dicocokkan, retry transisi encounter, kursor kembali ke slot 1); auto-farm `A`-`D`.
+Versi **stabil** saat ini: **[`v2.44`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.44)** -
+mode **Trade**: menu `TRADE` di GUI menampilkan pilihan jumlah jual `+1` / `+5` / `+10` / `+50` / `+100` / `+1000`. Pilih salah satu, lalu tekan **Enter / OK** (tombol besar berubah jadi `TAMBAH ITEM +N`) dan bot mengirim tombol **panah kanan** ke jendela DW3 Online sebanyak N kali — satu tekan = satu item lewat stepper `Banyak`, sama dengan tombol `+` di pasar tab **Jual**. Pasar tetap dibuka manual, bot tidak memakai mouse, Z, atau Enter ke game, dan berhenti sendiri setelah N tekan.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
 jadi mudah memastikan file mana yang sedang jalan. Setiap versi yang dinyatakan
-stabil punya tag sendiri (`stable-v2.41`, `stable-v2.43`); tag stable tidak
-pernah dihapus atau dipindah, jadi versi stabil lama tetap bisa diambil dengan
-`git checkout stable-v2.41` sedangkan versi stabil saat ini `git checkout stable-v2.43`. Tag lama `stable` tetap menunjuk v2.41. Versi lain
+stabil punya tag sendiri (`stable-v2.41`, `stable-v2.43`, `stable-v2.44`); tag
+stable tidak pernah dihapus atau dipindah, jadi versi stabil lama tetap bisa
+diambil dengan `git checkout stable-v2.41` sedangkan versi stabil saat ini
+`git checkout stable-v2.44`. Tag lama `stable` tetap menunjuk v2.41. Versi lain
 bisa diambil dengan `git checkout v2.0` atau dari halaman
 **[Releases](https://github.com/VorElze/dw3-auto-farm/releases)**.
 
@@ -44,6 +45,7 @@ bisa diambil dengan `git checkout v2.0` atau dari halaman
 
 | Versi | Sorotan |
 |---|---|
+| `v2.45` | **Auto-update GUI**: saat `dw3-farm-gui.exe` dibuka, GUI membaca daftar rilis GitHub dan memilih rilis non-draft/non-prerelease berjudul `(stable)` dengan versi tertinggi yang lebih baru. Aset `dw3-farm-gui.exe` diunduh (`curl.exe` bawaan Windows, cadangan `HttpWebRequest`), diverifikasi ukuran + header PE + SHA-256 `digest` GitHub, lalu helper PowerShell menunggu proses lama keluar, mengganti exe, dan menjalankan ulang exe baru. Offline/rate-limit dilewati tanpa mengganggu. Jika `dw3-farm.ps1` eksternal lebih lama dari versi GUI, exe memakai skrip tertanam agar tidak menimpa pembaruan. |
 | `v2.44` | Mode **Trade** (`-Trade N`): menu `TRADE` di GUI menampilkan pilihan jumlah jual `+1`, `+5`, `+10`, `+50`, `+100`, `+1000`. Setelah dipilih lalu Enter/OK, bot mengirim tombol **panah kanan** (`VK 0x27`, scan `0x4D`, extended) ke jendela DW3 Online sebanyak N kali dengan jeda ~105 ms, sama seperti menekan tombol `+` pada stepper `Banyak` di pasar tab **Jual** (satu tekan = satu item). Tidak memakai mouse/klik, tidak mengirim Z/Enter, dan berhenti sendiri setelah N tekan; kemajuan dicatat tiap 25 tekan di `logs\trade-*.log`. |
 | `v2.43` | Perbaikan **Farming 3Lure** tidak membaca/memakai Triple Lure: pada jendela berlebar ganjil geometri grid dan panel kanan tas bergeser 1 px (`best=223`, di bawah ambang 60%), sehingga item di posisi mana pun tidak terdeteksi. Offset tas kini dibulatkan floor dan pencocokan ikon + panel kanan mencoba pergeseran 1 px; posisi ikon tetap dicari di seluruh grid 10x6 dan judul + keterangan panel harus cocok sebelum `Z`. Percobaan buka tas saat transisi encounter diulang 5 detik kemudian. |
 | `v2.42` | Mode **Farming 3Lure**: farm `A`-`D` seperti biasa plus pemakaian otomatis `Triple Lure (1h)` dari inventory hanya saat timer durasi di atas-tengah layar sudah tidak aktif. Selama timer aktif tas tidak dibuka. Ikon Triple Lure dicari di seluruh grid 10x6 (posisinya boleh berubah), sorotan slot dibaca dari bingkai cyan, judul dan keterangan di panel kanan dicocokkan sebelum satu kali `Z`; kursor dikembalikan ke slot 1 sebelum tas ditutup. Jeda 60 detik / 5 menit mencegah spam dan heal tetap aman. Geometri panel tas kini mengikuti ukuran jendela (PrintWindow/BitBlt). |
@@ -143,13 +145,21 @@ Isinya:
 - **LOG AKTIVITAS** — keluaran bot (HP/DS, aksi, battle, heal) plus baris
   "masih berjalan" tiap 15 detik kalau bot sedang sepi
 - **FOLDER LOG** — membuka `logs\` di Explorer
+- **Auto-update** — saat GUI dibuka, rilis GitHub berjudul `(stable)` terbaru
+  dicek di latar belakang. Jika lebih baru, exe baru diunduh dan diverifikasi
+  (ukuran, PE, SHA-256), dipasang setelah proses lama keluar, lalu GUI baru
+  dijalankan ulang otomatis. Bila offline atau sudah versi terbaru, GUI jalan
+  normal tanpa menunggu. Kalau bot sudah mulai sebelum unduhan selesai, update
+  tidak memutus bot: GUI meminta dibuka ulang nanti.
 - Timer sesi, indikator `GAME TERHUBUNG`, dan jumlah aksi/encounter di kartu status
 
 Catatan:
 
-- GUI dan `dw3-farm.ps1` harus satu folder. Kalau `dw3-farm.ps1` ada di sebelah
-  exe, file itu yang dipakai (jadi update skrip tidak perlu build ulang); kalau
-  tidak ada, exe memakai salinan skrip yang ditanam di dalamnya.
+- GUI dan `dw3-farm.ps1` harus satu folder. Kalau `dw3-farm.ps1` di sebelah exe
+  versinya sama atau lebih baru dari GUI, file itu yang dipakai (jadi update
+  skrip tidak perlu build ulang); kalau tidak ada atau lebih lama (misal sisa
+  zip lama setelah exe auto-update), exe memakai salinan skrip yang ditanam di
+  dalamnya.
 - GUI menolak start kalau masih ada bot lain yang jalan (dua bot = slot perintah
   meleset).
 - Menutup GUI saat bot masih jalan akan menanyakan dulu, lalu mematikan bot.

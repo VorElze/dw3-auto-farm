@@ -22,7 +22,7 @@ if errorlevel 1 (
 "%CSC%" /nologo /target:winexe /optimize+ /platform:anycpu ^
   /out:"%~dp0dw3-farm-gui.exe" ^
   /win32icon:"%~dp0dw3-farm.ico" ^
-  /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Management.dll ^
+  /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Management.dll /r:System.Web.Extensions.dll ^
   /resource:"%~dp0dw3-farm.ps1",dw3-farm.ps1 ^
   /resource:"%~dp0dw3-farm.ico",dw3-farm.ico ^
   "%~dp0gui\Dw3FarmGui.cs"

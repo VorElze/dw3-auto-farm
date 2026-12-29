@@ -41,10 +41,18 @@ CARA PAKAI
         LOG AKTIVITAS              : output bot + baris "masih berjalan"
         FOLDER LOG                 : buka folder logs\ di Explorer
       dw3-farm-gui.exe harus satu folder dengan dw3-farm.ps1
-      (kalau ps1 tidak ada, exe memakai salinan yang ditanam di dalamnya).
+      (kalau ps1 tidak ada atau versinya lebih lama dari GUI, exe memakai
+      salinan yang ditanam di dalamnya).
+      Auto-update: saat GUI dibuka, cek rilis GitHub berjudul "(stable)"
+      yang lebih baru; unduh exe baru via curl.exe, verifikasi ukuran + PE
+      + SHA-256 digest GitHub, ganti exe setelah proses lama keluar, lalu
+      jalankan ulang GUI otomatis. Offline / belum ada stable lebih baru
+      = GUI lanjut jalan normal. Kalau bot sudah mulai sebelum unduhan
+      selesai, update tidak memutus bot; GUI minta dibuka ulang nanti.
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.45: auto-update GUI ke rilis "(stable)" terbaru lalu restart exe.
       v2.44: mode Trade - menu TRADE di GUI menampilkan pilihan jumlah jual
       +1, +5, +10, +50, +100, +1000. Setelah dipilih lalu Enter/OK, bot
       mengirim tombol panah kanan ke jendela DW3 Online sebanyak N kali
