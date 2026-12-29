@@ -29,17 +29,17 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 Versi terbaru: **[`v2.45`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.45)** -
 **auto-update GUI**: setiap `dw3-farm-gui.exe` dibuka, GUI mengecek rilis GitHub berjudul `(stable)` terbaru. Jika versinya lebih baru, `dw3-farm-gui.exe` baru diunduh, diverifikasi (ukuran, header PE, SHA-256 `digest` GitHub), dipasang setelah proses lama keluar, lalu GUI dijalankan ulang otomatis. Offline atau belum ada stable baru = GUI langsung jalan normal. Rilis baru tidak otomatis dianggap stable; hanya rilis berjudul `(stable)` yang dipakai.
 
-Versi **stabil** saat ini: **[`v2.44`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.44)** -
-mode **Trade**: menu `TRADE` di GUI menampilkan pilihan jumlah jual `+1` / `+5` / `+10` / `+50` / `+100` / `+1000`. Pilih salah satu, lalu tekan **Enter / OK** (tombol besar berubah jadi `TAMBAH ITEM +N`) dan bot mengirim tombol **panah kanan** ke jendela DW3 Online sebanyak N kali — satu tekan = satu item lewat stepper `Banyak`, sama dengan tombol `+` di pasar tab **Jual**. Pasar tetap dibuka manual, bot tidak memakai mouse, Z, atau Enter ke game, dan berhenti sendiri setelah N tekan.
+Versi **stabil** saat ini: **[`v2.45`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.45)** -
+**auto-update GUI** ke rilis `(stable)` terbaru (unduh + verifikasi SHA-256, ganti exe, restart otomatis) di atas mode **Trade** dari v2.44.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
 jadi mudah memastikan file mana yang sedang jalan. Setiap versi yang dinyatakan
-stabil punya tag sendiri (`stable-v2.41`, `stable-v2.43`, `stable-v2.44`); tag
-stable tidak pernah dihapus atau dipindah, jadi versi stabil lama tetap bisa
-diambil dengan `git checkout stable-v2.41` sedangkan versi stabil saat ini
-`git checkout stable-v2.44`. Tag lama `stable` tetap menunjuk v2.41. Versi lain
-bisa diambil dengan `git checkout v2.0` atau dari halaman
-**[Releases](https://github.com/VorElze/dw3-auto-farm/releases)**.
+stabil punya tag sendiri (`stable-v2.41`, `stable-v2.43`, `stable-v2.44`,
+`stable-v2.45`); tag stable tidak pernah dihapus atau dipindah, jadi versi
+stabil lama tetap bisa diambil dengan `git checkout stable-v2.41` sedangkan
+versi stabil saat ini `git checkout stable-v2.45`. Tag lama `stable` tetap
+menunjuk v2.41. Versi lain bisa diambil dengan `git checkout v2.0` atau dari
+halaman **[Releases](https://github.com/VorElze/dw3-auto-farm/releases)**.
 
 ### Riwayat rilis
 
