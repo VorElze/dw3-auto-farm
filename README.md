@@ -29,15 +29,15 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 Versi terbaru: **[`v2.46`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.46)** -
 **prioritas target battle**: dengan lebih dari satu musuh, bot membaca hint di atas tombol Attack/skill (merah `Disadvantage` / hijau `Advantage`). Selama merah, bot memutar target dengan tombol Down sampai hijau (maksimal jumlah musuh - 1 percobaan), lalu menyerang seperti biasa. Semua perubahan v2.44 (mode Trade) dan v2.45 (auto-update GUI) ikut disinkronkan.
 
-Versi **stabil** saat ini: **[`v2.45`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.45)** -
-**auto-update GUI** ke rilis `(stable)` terbaru (unduh + verifikasi SHA-256, ganti exe, restart otomatis) di atas mode **Trade** dari v2.44. v2.46 belum ditandai stabil.
+Versi **stabil** saat ini: **[`v2.46`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.46)** -
+**prioritas target battle** di atas mode **Trade** v2.44 dan **auto-update GUI** v2.45.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
 jadi mudah memastikan file mana yang sedang jalan. Setiap versi yang dinyatakan
 stabil punya tag sendiri (`stable-v2.41`, `stable-v2.43`, `stable-v2.44`,
-`stable-v2.45`); tag stable tidak pernah dihapus atau dipindah, jadi versi
+`stable-v2.45`, `stable-v2.46`); tag stable tidak pernah dihapus atau dipindah, jadi versi
 stabil lama tetap bisa diambil dengan `git checkout stable-v2.41` sedangkan
-versi stabil saat ini `git checkout stable-v2.45`. Tag lama `stable` tetap
+versi stabil saat ini `git checkout stable-v2.46`. Tag lama `stable` tetap
 menunjuk v2.41. Versi lain bisa diambil dengan `git checkout v2.0` atau dari
 halaman **[Releases](https://github.com/VorElze/dw3-auto-farm/releases)**.
 
