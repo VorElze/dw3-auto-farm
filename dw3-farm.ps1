@@ -255,10 +255,12 @@ $ErrorActionPreference = "Stop"
 # lewat stepper "Banyak", sama dengan tombol +; tidak ada klik mouse, Z, Enter,
 # maupun screenshot. Menu TRADE di GUI memberi pilihan +1/+5/+10/+50/+100/+1000
 # lalu Enter/OK menjalankan sesi ini; log trade-*.log mencatat tiap 25 tekan.
-# v2.45 = GUI auto-update ke rilis "(stable)" terbaru lalu restart exe. Engine
-# tidak berubah; versi disamakan agar skrip eksternal lama tidak menimpa skrip
-# tertanam di exe yang baru di-update.
-$BotVersion = "2.45"
+# v2.46 = prioritas target battle: saat ada lebih dari satu musuh, bot membaca
+# hint di atas tombol Attack/skill (merah "Disadvantage" = 1, hijau "Advantage"
+# = 2). Selama merah, bot menekan Down (VK 0x28, scan 0x50, extended) untuk
+# memutar target sampai hijau, maksimal (jumlah musuh - 1) percobaan, lalu
+# menyerang seperti biasa. Jumlah musuh dihitung dari bingkai emas HUD kanan atas.
+$BotVersion = "2.46"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices; using System.Drawing;
@@ -647,6 +649,47 @@ public class F17 {
       if (best>=need) rows++;
     }
     return rows;
+  }
+  // Number of enemy panels drawn in the top-right battle HUD. Each panel has a
+  // horizontal gold border on top and bottom; the narrow turn-order sidebar has
+  // no 90+ ref-px gold line, so pairs of long gold rows count the enemies.
+  // Single fights read 1, the three-enemy screenshots read 3.
+  public static int EnemyCount(Bitmap b) {
+    int x0=b.Width-(int)(280*Sx(b)), y1=(int)(CB*0.40);
+    int need=(int)(90*Sx(b)), gap=Math.Max(2,(int)(5*Sx(b)));
+    int lines=0, last=-10000;
+    for (int y=0;y<=y1;y++) {
+      int run=0, best=0;
+      for (int x=x0;x<b.Width;x++) {
+        if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+        if (c.R>=190&&c.G>=140&&c.B<=135&&(c.R-c.B)>=70) { run++; if (run>best) best=run; }
+        else run=0;
+      }
+      if (best>=need) {
+        if (y-last > gap) lines++;
+        last=y;
+      }
+    }
+    return lines/2;
+  }
+  // Attribute hint above Attack/skill while the partner picks a target:
+  // red "Disadvantage: ..." or green "Advantage: ...". Returns 1 for red,
+  // 2 for green, 0 when neither text is drawn. The tight colour filters keep
+  // the red/green scenery of the battlefield out.
+  public static int TargetHint(Bitmap b) {
+    int cb=CB, cx=b.Width/2;
+    double sx=Sx(b), sy=cb/(double)REF_CB;
+    int y0=Math.Max(0,cb-(int)(120*sy)), y1=cb-(int)(102*sy);
+    int hw=(int)(280*sx), red=0, green=0, rmn=99999, rmx=-1, gmn=99999, gmx=-1;
+    for (int y=y0;y<=y1;y++) for (int x=cx-hw;x<=cx+hw;x++) {
+      if (!In(b,x,y)) continue; Color c=b.GetPixel(x,y);
+      if (c.R>=190&&c.R-c.G>=90&&c.R-c.B>=80) { red++; if(x<rmn)rmn=x; if(x>rmx)rmx=x; }
+      else if (c.G>=180&&c.G-c.R>=60&&c.G-c.B>=20) { green++; if(x<gmn)gmn=x; if(x>gmx)gmx=x; }
+    }
+    int need=(int)(100*sx*sx), minSpan=(int)(60*sx);
+    if (green>=need && gmx>=0 && (gmx-gmn+1)>=minSpan) return 2;
+    if (red>=need && rmx>=0 && (rmx-rmn+1)>=minSpan) return 1;
+    return 0;
   }
   // Green fill of the enemy HP bars in the top-right battle HUD (party battles
   // stack up to three panels). A basic attack changes neither the party's HP nor
@@ -1288,6 +1331,7 @@ if ($Probe -ne "") {
       (Split-Path $f -Leaf),"$($b.Width)x$($b.Height)",[F17]::CB,$hd[0],$hd[1],$pl[1],`
       [F17]::BarWhite($b),[F17]::MapHeader($b),[F17]::InvPct($b),[F17]::InvTitle($b),[F17]::WinTitle($b),[F17]::DialogWhite($b),[F17]::SkillDim($b),$bs[0],$bs[1]
     if ($Fish) { $fs = [F17]::FishScan($b); "   FISH " + ($fs -join '|') }
+    "   BATTLE enemy=$([F17]::EnemyCount($b)) adv=$([F17]::TargetHint($b))"
     if ($Lure) {
       $lt = [F17]::LureTimer($b); $fl = [F17]::FindLure($b); $lu = [F17]::BagCursor($b); $lp = [F17]::LurePanel($b)
       "   LURE timer=$lt find=$($fl -join ',') cursor=$lu panel=$($lp -join ',')"
@@ -1401,6 +1445,7 @@ $menuTries = 0
 $menuMiss = 0
 $confirmTries = 0
 $dialogTries = 0
+$targetTries = 0
 $turnKey = ""
 $keyCand = ""
 $keyCandRun = 0
@@ -1683,6 +1728,11 @@ while ((Get-Date) -lt $deadline) {
   $gline = [F17]::BarGoldLine($img)
   $eHp = [F17]::EnemyHp($img)
   $eHud = [F17]::EnemyHud($img)
+  $enemyN = 0; $adv = 0
+  if ($eHud -ge 2 -or $inBattle) {
+    $enemyN = [F17]::EnemyCount($img)
+    $adv = [F17]::TargetHint($img)
+  }
   $plaque = [F17]::BarPlaque($img)
   $r = $pl[1]
   $hp = $hd[0]; $ds = $hd[1]
@@ -2516,6 +2566,7 @@ while ((Get-Date) -lt $deadline) {
     # partner is out - a 45 % cast on a small pool is 10 % on a big one.
     $skillIdx = 0; $skillMiss = 0; $prevDs = -1; $basicRun = 0; $probeWait = 3
     $slotCost = @{}
+    $targetTries = 0
   }
 
   # A dialog drawn over the battle hides the action-bar label, so the plate
@@ -2749,6 +2800,27 @@ while ((Get-Date) -lt $deadline) {
     continue
   }
 
+  # Target priority: with more than one enemy, the hint above Attack/skill
+  # shows red "Disadvantage" or green "Advantage" for the selected target.
+  # Red starts a target cycle: Down switches to the next enemy until green is
+  # drawn (or every other enemy was tried, so a fight with no advantage can
+  # still attack normally). $targetTries is reset on green and after each attack.
+  if ($enemyN -le 1) {
+    $targetTries = 0
+  } elseif ($turnReady) {
+    if ($adv -eq 2) { $targetTries = 0 }
+    elseif ($adv -eq 1 -or $targetTries -gt 0) {
+      if ($targetTries -lt ($enemyN - 1)) {
+        $targetTries++
+        [F17]::Key($h, 0x28, 0x50, $true)
+        "$ts,target_switch,$hp,$ds,$enemyN,adv=$adv try=$targetTries/$($enemyN - 1)" | Add-Content $LogPath
+        "$ts TARGET adv=$adv -> Down try=$targetTries/$($enemyN - 1)"
+        Start-Sleep -Milliseconds 350
+        continue
+      }
+    }
+  }
+
   # Choose the action. Read HP/DS first (above), then walk the skill ladder.
   # HP below the save line means the fight must be survivable without spending
   # DS, so basic attack only and heal after the battle.
@@ -2808,6 +2880,7 @@ while ((Get-Date) -lt $deadline) {
   # opens the free chat and keeps keyboard focus (see AGENTS.md).
   [F17]::Key($h, 0x5A, 0x2C, $false)
   $turn++
+  $targetTries = 0
   $e0 = if ($lastEnemyHp -gt 0) { $lastEnemyHp } else { $eHp }
   Start-Sleep -Milliseconds 750
 

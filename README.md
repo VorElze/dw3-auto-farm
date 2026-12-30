@@ -26,18 +26,18 @@ kalau ada update yang bermasalah cukup ambil rilis sebelumnya.
 
 ## Versi
 
-Versi terbaru: **[`v2.45`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.45)** -
-**auto-update GUI**: setiap `dw3-farm-gui.exe` dibuka, GUI mengecek rilis GitHub berjudul `(stable)` terbaru. Jika versinya lebih baru, `dw3-farm-gui.exe` baru diunduh, diverifikasi (ukuran, header PE, SHA-256 `digest` GitHub), dipasang setelah proses lama keluar, lalu GUI dijalankan ulang otomatis. Offline atau belum ada stable baru = GUI langsung jalan normal. Rilis baru tidak otomatis dianggap stable; hanya rilis berjudul `(stable)` yang dipakai.
+Versi terbaru: **[`v2.46`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.46)** -
+**prioritas target battle**: dengan lebih dari satu musuh, bot membaca hint di atas tombol Attack/skill (merah `Disadvantage` / hijau `Advantage`). Selama merah, bot memutar target dengan tombol Down sampai hijau (maksimal jumlah musuh - 1 percobaan), lalu menyerang seperti biasa. Semua perubahan v2.44 (mode Trade) dan v2.45 (auto-update GUI) ikut disinkronkan.
 
-Versi **stabil** saat ini: **[`v2.45`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.45)** -
-**auto-update GUI** ke rilis `(stable)` terbaru (unduh + verifikasi SHA-256, ganti exe, restart otomatis) di atas mode **Trade** dari v2.44.
+Versi **stabil** saat ini: **[`v2.46`](https://github.com/VorElze/dw3-auto-farm/releases/tag/v2.46)** -
+**prioritas target battle** di atas mode **Trade** v2.44 dan **auto-update GUI** v2.45.
 
 Banner saat start dan baris `done` di akhir log selalu mencetak versi skrip,
 jadi mudah memastikan file mana yang sedang jalan. Setiap versi yang dinyatakan
 stabil punya tag sendiri (`stable-v2.41`, `stable-v2.43`, `stable-v2.44`,
-`stable-v2.45`); tag stable tidak pernah dihapus atau dipindah, jadi versi
+`stable-v2.45`, `stable-v2.46`); tag stable tidak pernah dihapus atau dipindah, jadi versi
 stabil lama tetap bisa diambil dengan `git checkout stable-v2.41` sedangkan
-versi stabil saat ini `git checkout stable-v2.45`. Tag lama `stable` tetap
+versi stabil saat ini `git checkout stable-v2.46`. Tag lama `stable` tetap
 menunjuk v2.41. Versi lain bisa diambil dengan `git checkout v2.0` atau dari
 halaman **[Releases](https://github.com/VorElze/dw3-auto-farm/releases)**.
 
@@ -45,6 +45,7 @@ halaman **[Releases](https://github.com/VorElze/dw3-auto-farm/releases)**.
 
 | Versi | Sorotan |
 |---|---|
+| `v2.46` | **Prioritas target battle**: saat ada lebih dari satu musuh, bot membaca `EnemyCount` dari bingkai emas HUD kanan atas dan `TargetHint` di atas tombol Attack/skill (merah `Disadvantage` = 1, hijau `Advantage` = 2). Selama merah, bot menekan tombol **Down** (`VK 0x28`, scan `0x50`, extended) untuk memutar target sampai hijau, maksimal `jumlah musuh - 1` percobaan, lalu menyerang seperti biasa; reset saat hijau, satu musuh, battle baru, dan setelah `Z`. Tidak ada hint = serang seperti biasa. Semua perubahan v2.44 (mode Trade) dan v2.45 (auto-update GUI) sudah sinkron. |
 | `v2.45` | **Auto-update GUI**: saat `dw3-farm-gui.exe` dibuka, GUI membaca daftar rilis GitHub dan memilih rilis non-draft/non-prerelease berjudul `(stable)` dengan versi tertinggi yang lebih baru. Aset `dw3-farm-gui.exe` diunduh (`curl.exe` bawaan Windows, cadangan `HttpWebRequest`), diverifikasi ukuran + header PE + SHA-256 `digest` GitHub, lalu helper PowerShell menunggu proses lama keluar, mengganti exe, dan menjalankan ulang exe baru. Offline/rate-limit dilewati tanpa mengganggu. Jika `dw3-farm.ps1` eksternal lebih lama dari versi GUI, exe memakai skrip tertanam agar tidak menimpa pembaruan. |
 | `v2.44` | Mode **Trade** (`-Trade N`): menu `TRADE` di GUI menampilkan pilihan jumlah jual `+1`, `+5`, `+10`, `+50`, `+100`, `+1000`. Setelah dipilih lalu Enter/OK, bot mengirim tombol **panah kanan** (`VK 0x27`, scan `0x4D`, extended) ke jendela DW3 Online sebanyak N kali dengan jeda ~105 ms, sama seperti menekan tombol `+` pada stepper `Banyak` di pasar tab **Jual** (satu tekan = satu item). Tidak memakai mouse/klik, tidak mengirim Z/Enter, dan berhenti sendiri setelah N tekan; kemajuan dicatat tiap 25 tekan di `logs\trade-*.log`. |
 | `v2.43` | Perbaikan **Farming 3Lure** tidak membaca/memakai Triple Lure: pada jendela berlebar ganjil geometri grid dan panel kanan tas bergeser 1 px (`best=223`, di bawah ambang 60%), sehingga item di posisi mana pun tidak terdeteksi. Offset tas kini dibulatkan floor dan pencocokan ikon + panel kanan mencoba pergeseran 1 px; posisi ikon tetap dicari di seluruh grid 10x6 dan judul + keterangan panel harus cocok sebelum `Z`. Percobaan buka tas saat transisi encounter diulang 5 detik kemudian. |

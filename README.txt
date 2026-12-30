@@ -52,6 +52,12 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.46: prioritas target battle. Saat ada lebih dari satu musuh, bot
+      membaca hint di atas tombol Attack/skill (merah Disadvantage / hijau
+      Advantage). Selama merah, bot memutar target dengan tombol Down
+      sampai hijau (maksimal jumlah musuh - 1 percobaan), lalu menyerang
+      seperti biasa. Semua perubahan v2.44 (mode Trade) dan v2.45
+      (auto-update GUI) ikut disinkronkan.
       v2.45: auto-update GUI ke rilis "(stable)" terbaru lalu restart exe.
       v2.44: mode Trade - menu TRADE di GUI menampilkan pilihan jumlah jual
       +1, +5, +10, +50, +100, +1000. Setelah dipilih lalu Enter/OK, bot
