@@ -11,6 +11,9 @@
   # Farming 3Lure: farm A-D as usual and keep Triple Lure (1h) from the bag
   # active only while the top-centre duration timer is not showing.
   [switch]$Lure,
+  # Oasis: fish Mobius Desert lake, keep Repel on, walk back when casts run
+  # out, and always flee Plesiomon.
+  [switch]$Oasis,
   [int]$FishBubble = 800,
   [double]$FleeBelow = 30,
   # Length of one field walk tap in ms. Short taps plus alternating opposite
@@ -27,6 +30,7 @@
   [int]$Trade = 0
 )
 $ErrorActionPreference = "Stop"
+if ($Oasis) { $Fish = $true }
 # Bumped every time the shipped behaviour changes, so a log or a console banner
 # tells you which file is actually running. v1 = farm only, v2 = + fishing and
 # the flee-below-30% rule, v2.1 = -Seconds 0 (unlimited) and dark frames are no
@@ -1024,7 +1028,8 @@ public class F17 {
           if (d<=30) g++;
           k+=3; nn++;
         }
-        if (g>good) { good=g; n=nn; }
+        if (g>good) good=g;
+        n=nn;
       }
       if (bestG<0 || good*bestN>bestG*n) { bestG=good; bestN=n; bestR=r; bestC=c; }
     }
@@ -1064,6 +1069,219 @@ public class F17 {
     }
     bool ok = rti>=340 && rti<=560 && rtm<=45 && rdi>=1100 && rdi<=1650 && rdm<=120;
     return new int[]{ok?1:0, rtm, rdm, rti, rdi};
+  }
+
+  // ---- Oasis: Mobius Desert fishing -------------------------------------
+  // Templates from live screenshots: Repel icon (24x24), cyan title (149x22)
+  // and white description (193x65) in the right-hand bag panel; "Casts: 0"
+  // white glyphs (55x9); enemy name "Plesiomon" white glyphs (50x9) inside the
+  // maroon battle ribbon.
+  static readonly string REPEL_ICON_B64="Y2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxnJwpnJwp5zEh5zEhnJwpnJwpnJwpnJwpnJwpnJwptbXGtbXGtbXGtbXGnJwpnJwp5zEh5zEhnJwpnJwpY2MxY2MxY2MxY2MxnJwpnJwp5zEh5zEhnJwpnJwpnJwpnJwpnJwpnJwptbXGtbXGtbXGtbXGnJwpnJwp5zEh5zEhnJwpnJwpY2MxY2MxY2MxY2Mx5zEh5zEhnJwpnJwpnJwpnJwpnJwpnJwptbXGtbXGnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwp5zEh5zEhY2MxY2MxY2MxY2Mx5zEh5zEhnJwpnJwpnJwpnJwpnJwpnJwptbXGtbXGnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwp5zEh5zEhY2MxY2MxY2MxY2MxnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwptbXGtbXGtbXGtbXGnJwpnJwpnJwpnJwpnJwpnJwpY2MxY2MxY2MxY2MxnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwptbXGtbXGtbXGtbXGnJwpnJwpnJwpnJwpnJwpnJwpY2MxY2MxY2MxY2MxnJwpnJwp5zEh5zEhnJwpnJwpnJwpnJwptbXGtbXGnJwpnJwpnJwpnJwpnJwpnJwp5zEh5zEhnJwpnJwpY2MxY2MxY2MxY2MxnJwpnJwp5zEh5zEhnJwpnJwpnJwpnJwptbXGtbXGnJwpnJwpnJwpnJwpnJwpnJwp5zEh5zEhnJwpnJwpY2MxY2MxY2MxY2MxnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwp/4Qp/4QpWjkhWjkhnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwpY2MxY2MxY2MxY2MxnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwp/4Qp/4QpWjkhWjkhnJwpnJwpnJwpnJwpnJwpnJwpnJwpnJwpY2MxY2MxY2MxY2MxnJwpnJwpnJwpnJwp1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEhnJwpnJwpnJwpnJwpY2MxY2MxY2MxY2MxnJwpnJwpnJwpnJwp1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEh1jEhnJwpnJwpnJwpnJwpY2MxY2MxY2MxY2MxnJwpnJwpISEpISEpQkJSQkJSQkJSQkJSQkJSQkJSQkJS9Pb/QkJSQkJSQkJSQkJSISEp9Pb/9Pb/9Pb/Y2MxY2MxY2MxY2MxnJwpnJwpISEpISEpQkJSQkJSQkJSQkJSQkJSQkJS9Pb/9Pb/DxElQkJSQkJSQkJS9Pb/ISEpISMd9Pb/FhcfY2MxY2MxY2MxnJwpnJwpISEpISEpQkJSQkJSQkJSQkJS/0Ih/0Ih9Pb/9Pb/DxElQkJSQkJSQkJS9Pb/CQodnJwp9Pb/FhcfY2MxY2MxY2MxnJwpnJwpISEpISEpQkJSQkJSQkJSQkJS/0Ih/0Ih/0Ih9Pb/DxElQkJSQkJSQkJSISEpCQodnJwp9Pb/FhcfY2MxY2MxY2MxnJwpnJwpnJwpnJwpISEpISEpQkJSQkJSQkJSQkJS9Pb/9Pb/DxElQkJSISEpISEpnJwpnJwp9Pb/9Pb/FhcfY2MxY2MxY2MxnJwpnJwpnJwpnJwpISEpISEpQkJSQkJSQkJSQkJSQkJS9Pb/DxElQkJSISEpISEpnJwpnJwp9Pb/ISMdFhcfY2MxY2MxY2MxnJwpnJwpnJwpnJwpnJytnJytnJwpnJwpnJwpnJwpnJwp9Pb/ISMdnJwpnJytnJytnJwp9Pb/nJwpISMdY2MxY2MxY2MxY2MxnJwpnJwpnJwpnJwpnJytnJytnJwpnJwpnJwpnJwpnJwp9Pb/ISMdnJwpnJytnJytnJwp9Pb/ISMdnJwpY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2Mx9Pb/9Pb/9Pb/9Pb/Y2MxY2MxY2Mx9Pb/9Pb/9Pb/9Pb/Y2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxY2MxFhcfFhcfFhcfFhcfY2MxY2MxY2MxFhcfFhcfFhcfFhcfY2Mx";
+  static readonly string REPEL_TITLE_B64="AAAAAAAACAAAAQAAAAAAAAAAB4AAAAAAAMeAAAwAAAAAAAAAAD4AAAAYAAQ8AMAgAAAAAAAAAAA4AAAAwAAgYAYBAAAAAAAAAAAAwAAABgADAwAwDAAAAAAAAAAABnn4eDAAEBgB+CAAAAAAAAAAAHfv5+GAAIDAD+EAAAAAAAAAAB9z8/OMAAQGAHOIAAAAAAAAAAD7Dw8MYAAgMAMMQAAAAAAAAAAA3/h/4wABAYAYYgAAAAAAAAAABsDDwBgACAwAwxAAAAAAAAAAAB4fNhjAACBgBhkAAAAAAAAAAADZvxmGAAEDADDIAAAAAAAAAAAGeYB4MAAIGAGGQAAAAAAAAAAAAAwAAAAAIAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  static readonly string REPEL_DESC_B64="CZAmTAAChMmaIAARcESAExhMYXJEwAAABMcfJgABw+fJjgB48ePACYQmELkyYAAAAmCIExgAoQIEgQAkaJDABIITCFyRMAAAATBECYwAUIECQIASNEhwAkEJhC5ImAAAAPHhw8YALjhx48APkj4wAePDzxccTAAAAAAAAAEAAAAAgAAAAAAYAAAAQAAAAAAAAAAAAAEAAAAAQAAAAAAYAAAA4AAAAAAAAAAAAACAAAAAIAAAAAAMAAAAYAAAAAAAAAAGAAAAwAAAAAAwAAADAAggAAABBAAAAAAEAAAAIAAAAAAIAAAAgAQQAAAAggAAAAACAAAAEAAAAAAEAAAAQAIIAAAAQQAAAADjwAcACDi44sACDiY4IAPHhx4AePDgAACQgACADCRcmLADCZImMACCYImAEEyYAABMQAPAAhM8fEAAh8cfCABBM8TACCZ8AAAkIAEgAQkaICAAQgMIBAAgmSJgBBMgAAASEACQAISNEBAAIQHEAgAQTJEwAgmQAAAHHgB8AeHEhxwAeHBBx4AGJnyYAMTHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAwAACAAAIAIAAA4AAAABAAAAAAIAAAAAAYAABAAAMAEAAAkAAAAAgAAAAAEAAAAAAMAAAgAAGACAAASAAAAAQAAAAAHhw40AAGBw48OABAB4AAJnhwAceADgAABBMEXAADAIgIIABgAmAAEyZMACEAAQAAAg+eLgABg8OEDgAQATAACZM+APCAB4AAAQQJFxgAwSBCAQAIAJjABImQAEhAAkAAAIIEi4wAYJAhAIAEAExgAkTIACQgASAAADDj5cYAPnzwY8APACYwAOJjgB8MAPgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHhhocAAAAAAAAAAAAAAAAAAAAAAAAAAABAwuTAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIXPgAAAAAAAAAAAAAAAAAAAAAAAAAAAQELkBgAAAAAAAAAAAAAAAAAAAAAAAAAAICFyAwAAAAAAAAAAAAAAAAAAAAAAAAAADHi44YAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+  static readonly string CASTS_ZERO_B64="HAAAgAAADGwAAQAGAATYAAIADABJAcOPDhgAkgCICCAAASQPDhA4AAJNkgQgEMAEmyQIQCGAARx88GPDAAw=";
+  static readonly string PLESIO_B64="hIAAAAAAISAAQAAACEjjkc+OWhJFEIqUWfiRQSKlFGAnzkipRRgJAFIqUUYCRRSKlFGBzjkcpORA";
+  static byte[] repelIcon, repelTitle, repelDesc, castsZero, plesio;
+  static void NeedOasisTpl() {
+    if (repelIcon==null) {
+      repelIcon=Convert.FromBase64String(REPEL_ICON_B64);
+      repelTitle=Convert.FromBase64String(REPEL_TITLE_B64);
+      repelDesc=Convert.FromBase64String(REPEL_DESC_B64);
+      castsZero=Convert.FromBase64String(CASTS_ZERO_B64);
+      plesio=Convert.FromBase64String(PLESIO_B64);
+    }
+  }
+  static bool OWhite(Color c,int thr){ return c.R>=thr&&c.G>=thr&&c.B>=thr; }
+  // Full-mask match: ink pixels must be white and background pixels must not.
+  static int MatchMask(Bitmap b, byte[] mask, int w, int h, int x0, int y0, int x1, int y1, int thr, int maxBad) {
+    int best=999999;
+    if (x0<0)x0=0; if (y0<0)y0=0; if (x1>b.Width-w)x1=b.Width-w; if (y1>b.Height-h)y1=b.Height-h;
+    for(int y=y0;y<=y1;y++) for(int x=x0;x<=x1;x++){
+      int bad=0;
+      for(int yy=0;yy<h&&bad<=maxBad;yy++) for(int xx=0;xx<w;xx++){
+        Color c=b.GetPixel(x+xx,y+yy);
+        if(OWhite(c,thr)!=MaskBit(mask,yy*w+xx)){ bad++; if(bad>maxBad) break; }
+      }
+      if(bad<best){ best=bad; if(best==0) return 0; }
+    }
+    return best;
+  }
+  static bool BW(byte[] buf,int i,int thr){ return buf[i]>=thr && buf[i+1]>=thr && buf[i+2]>=thr; }
+  static byte[] LockBuf(Bitmap b,int x0,int y0,int rw,int rh,out int stride,out int bpp){
+    var d=b.LockBits(new Rectangle(x0,y0,rw,rh), System.Drawing.Imaging.ImageLockMode.ReadOnly, b.PixelFormat);
+    stride=d.Stride; bpp=System.Drawing.Image.GetPixelFormatSize(b.PixelFormat)/8;
+    byte[] buf=new byte[stride*rh]; Marshal.Copy(d.Scan0,buf,0,buf.Length); b.UnlockBits(d);
+    return buf;
+  }
+  public static int CastsZero(Bitmap b) {
+    NeedOasisTpl();
+    int W=b.Width,H=b.Height;
+    int x0=(int)(W*0.40), y0=(int)(H*0.66), x1=(int)(W*0.58), y1=(int)(H*0.76);
+    if (x1>W-55) x1=W-55; if (y1>H-9) y1=H-9;
+    if (x1<x0 || y1<y0) return 0;
+    int rw=x1-x0+1, rh=y1-y0+1, stride, bpp;
+    byte[] buf=LockBuf(b,x0,y0,rw,rh,out stride,out bpp);
+    // Cheap anchors: top stroke of "C a s" must be white before the full mask.
+    for(int y=0;y<=rh-9;y++) for(int x=0;x<=rw-55;x++){
+      int ro=y*stride+x*bpp;
+      if (!BW(buf,ro+3*bpp,170)||!BW(buf,ro+4*bpp,170)||!BW(buf,ro+5*bpp,170)||
+          !BW(buf,ro+24*bpp,170)||!BW(buf,ro+stride+2*bpp,170)||!BW(buf,ro+stride+3*bpp,170)||
+          !BW(buf,ro+stride+5*bpp,170)||!BW(buf,ro+stride+6*bpp,170)) continue;
+      int bad=0;
+      for(int yy=0;yy<9&&bad<=25;yy++){ int ro2=(y+yy)*stride+x*bpp;
+        for(int xx=0;xx<55;xx++){
+          if(BW(buf,ro2+xx*bpp,170)!=MaskBit(castsZero,yy*55+xx)){ bad++; if(bad>25) break; }
+        }
+      }
+      if(bad<=25) return 1;
+    }
+    return 0;
+  }
+  public static int Plesiomon(Bitmap b) {
+    NeedOasisTpl();
+    int W=b.Width,H=b.Height,w=50,h=9;
+    int x0=(int)(W*0.45), x1=W-w-2, y0=(int)(H*0.01), y1=(int)(H*0.30);
+    if (x1<x0 || y1<y0) return 0;
+    int rw=x1-x0+1, rh=y1-y0+1, stride, bpp;
+    byte[] buf=LockBuf(b,x0,y0,rw,rh,out stride,out bpp);
+    int best=999999;
+    for(int y=0;y<=rh-h;y++) for(int x=0;x<=rw-w;x++){
+      int ro=y*stride+x*bpp;
+      // Anchor on the first stroke of "P" (template ink at 0,0 / 0,1 / 0,2).
+      if(!BW(buf,ro,180)||!BW(buf,ro+stride,180)||!BW(buf,ro+2*stride,180)) continue;
+      int bad=0, maroon=0;
+      for(int yy=0;yy<h;yy++){ int ro2=(y+yy)*stride+x*bpp;
+        for(int xx=0;xx<w;xx++){
+          int i=ro2+xx*bpp, bb=buf[i], gg=buf[i+1], rr=buf[i+2];
+          if(Math.Abs(rr-180)<=25&&Math.Abs(gg-50)<=25&&Math.Abs(bb-66)<=25) maroon++;
+          if((rr>=180&&gg>=180&&bb>=180)!=MaskBit(plesio,yy*w+xx)) bad++;
+        }
+      }
+      if(maroon<70) continue;
+      if(bad<best) best=bad;
+    }
+    return best<=25?1:0;
+  }
+  // Repel icon: same 24x24 cell template as Triple Lure, bottom-right masked.
+  public static int[] FindRepel(Bitmap b) {
+    NeedOasisTpl();
+    int dx=DXB(b), dy=DY(b), bestR=-1, bestC=-1, bestG=-1, bestN=1;
+    for (int r=0;r<6;r++) for (int c=0;c<10;c++) {
+      int[] p=BagCell(dx,dy,r,c); int good=0, n=0;
+      for (int oy=-1;oy<=1;oy++) for (int ox=-1;ox<=1;ox++) {
+        int x=p[0]+1+ox, y=p[1]+1+oy;
+        if (x<0||y<0||x+24>b.Width||y+24>b.Height) continue;
+        int g=0, k=0, nn=0;
+        for (int yy=0;yy<24;yy++) for (int xx=0;xx<24;xx++) {
+          if (xx>=10 && yy>=13) continue;
+          Color q=b.GetPixel(x+xx,y+yy);
+          int d=Math.Abs(q.R-repelIcon[k]) + Math.Abs(q.G-repelIcon[k+1]) + Math.Abs(q.B-repelIcon[k+2]);
+          if (d<=30) g++;
+          k+=3; nn++;
+        }
+        if (g>good) good=g;
+        n=nn;
+      }
+      if (bestG<0 || good*bestN>bestG*n) { bestG=good; bestN=n; bestR=r; bestC=c; }
+    }
+    if (bestR>=0 && bestG*100>=bestN*60) return new int[]{bestR,bestC,bestG};
+    return new int[]{-1,-1,bestG};
+  }
+  public static int[] RepelPanel(Bitmap b) {
+    NeedOasisTpl();
+    int dx=DXB(b), dy=DY(b);
+    int rtm=99999, rdm=99999, rti=0, rdi=0;
+    for (int oy=-1;oy<=1;oy++) for (int ox=-1;ox<=1;ox++) {
+      int tx=780+dx+ox, ty=272+dy+oy, tm=0, ti=0;
+      for (int yy=0;yy<22;yy++) for (int xx=0;xx<149;xx++) {
+        int x=tx+xx, y=ty+yy; bool on=false;
+        if (x>=0&&y>=0&&x<b.Width&&y<b.Height) {
+          Color c=b.GetPixel(x,y);
+          on=(c.R>=50&&c.R<=135&&c.G>=140&&c.G<=215&&c.B>=220);
+        }
+        if (on) ti++;
+        if (on != MaskBit(repelTitle, yy*149+xx)) tm++;
+      }
+      int qx=744+dx+ox, qy=304+dy+oy, dm=0, di=0;
+      for (int yy=0;yy<65;yy++) for (int xx=0;xx<193;xx++) {
+        int x=qx+xx, y=qy+yy; bool on=false;
+        if (x>=0&&y>=0&&x<b.Width&&y<b.Height) {
+          Color c=b.GetPixel(x,y);
+          on=(c.R>=170&&c.G>=170&&c.B>=170);
+        }
+        if (on) di++;
+        if (on != MaskBit(repelDesc, yy*193+xx)) dm++;
+      }
+      if (tm+dm < rtm+rdm) { rtm=tm; rdm=dm; rti=ti; rdi=di; }
+    }
+    bool ok = rti>=200 && rti<=420 && rtm<=45 && rdi>=700 && rdi<=1250 && rdm<=130;
+    return new int[]{ok?1:0, rtm, rdm, rti, rdi};
+  }
+  // Minimap below the maroon header ribbon (always bg 180,50,66, 153x17 at
+  // 930 client width). Interior sits 141 px left of the ribbon right edge and
+  // 7 px below its bottom. Returns {ok, markerX, markerY, lakePx, dots, dir,
+  // boxW} where dir is the arrow toward the nearest path dot: 1 left, 2 up,
+  // 3 right, 4 down (0 = none).
+  public static int[] OasisMini(Bitmap b) {
+    int W=b.Width, H=b.Height, stride, bpp;
+    byte[] buf=LockBuf(b,0,0,W,H,out stride,out bpp);
+    int rx0=W, rx1=-1, ry0=H, ry1=-1, sx0=W-340; if (sx0<0) sx0=0;
+    int yMax=Math.Min(140,H);
+    for (int y=0;y<yMax;y++) { int yb=y*stride;
+      for (int x=sx0;x<W;x++) {
+        int i=yb+x*bpp; int bb=buf[i], gg=buf[i+1], rr=buf[i+2];
+        if (Math.Abs(rr-180)<=12 && Math.Abs(gg-50)<=12 && Math.Abs(bb-66)<=12) {
+          if(x<rx0)rx0=x; if(x>rx1)rx1=x; if(y<ry0)ry0=y; if(y>ry1)ry1=y;
+        }
+      }
+    }
+    int rw=rx1-rx0+1;
+    if (rx1<0 || rw<115 || rw>200) return new int[]{0,0,0,0,0,0,0};
+    double sc=rw/153.0;
+    int ix0=(int)(rx1-141*sc), ix1=rx1;
+    int iy0=(int)(ry1+7*sc), iy1=(int)(iy0+126*sc);
+    if (ix0<0)ix0=0; if (iy0<0)iy0=0; if (ix1>=W)ix1=W-1; if (iy1>=H)iy1=H-1;
+    int bw=ix1-ix0+1, bh=iy1-iy0+1;
+    bool[] cy=new bool[bw*bh]; int lake=0; long sig=0;
+    for (int y=iy0;y<=iy1;y++) { int yb=y*stride;
+      for (int x=ix0;x<=ix1;x++) {
+        int i=yb+x*bpp; int bb=buf[i], gg=buf[i+1], rr=buf[i+2];
+        bool isCy=(rr>=68&&rr<=95&&gg>=165&&gg<=195&&bb>=235);
+        if (isCy) cy[(y-iy0)*bw+(x-ix0)]=true;
+        // Cyan marker/dots move as the player walks, so keep them out of the
+        // map signature or the same map would hash differently every step.
+        if (!isCy && bb>150 && bb-rr>60 && bb-gg>20) { lake++; sig=(sig*1103515245L + ((x-ix0)*131+(y-iy0)*17+1)) % 2147483647L; }
+      }
+    }
+    // components of cyan pixels; biggest >= 6 px is the player marker
+    bool[] seen=new bool[bw*bh]; int mx=-1,my=-1,mSize=0,dots=0;
+    var dotX=new System.Collections.Generic.List<int>();
+    var dotY=new System.Collections.Generic.List<int>();
+    var st=new System.Collections.Generic.Stack<int>();
+    for (int p=0;p<bw*bh;p++) {
+      if (!cy[p]||seen[p]) continue;
+      st.Clear(); st.Push(p); seen[p]=true; int n=0,sxx=0,syy=0;
+      var pts=new System.Collections.Generic.List<int>();
+      while(st.Count>0){ int q=st.Pop(); n++; int qx=q%bw, qy=q/bw; sxx+=qx; syy+=qy; pts.Add(q);
+        for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
+          int xx=qx+dx, yy=qy+dy;
+          if(xx<0||yy<0||xx>=bw||yy>=bh) continue;
+          int q2=yy*bw+xx; if(cy[q2]&&!seen[q2]){seen[q2]=true; st.Push(q2);}
+        }
+      }
+      if (n>=3 && n>mSize) { mSize=n; mx=sxx/n; my=syy/n; }
+      else { dots+=n; foreach(int q in pts){dotX.Add(q%bw);dotY.Add(q/bw);} }
+    }
+    int dir=0;
+    if (mx>=0 && dotX.Count>0) {
+      int bd=99999, nx=0, ny=0;
+      for (int i=0;i<dotX.Count;i++){ int ddx=dotX[i]-mx, ddy=dotY[i]-my; int d=ddx*ddx+ddy*ddy; if(d<bd){bd=d;nx=dotX[i];ny=dotY[i];} }
+      if (bd>1) {
+        int ddx=nx-mx, ddy=ny-my;
+        if (Math.Abs(ddx)>=Math.Abs(ddy)) dir=ddx<0?1:3; else dir=ddy<0?2:4;
+      }
+    }
+    return new int[]{1, mx, my, lake, dots, dir, bw, (int)sig};
   }
 
   static bool IsBorder(Color c) { return c.R>110 && c.R<190 && c.G>60 && c.G<125 && c.B>20 && c.B<100; }
@@ -1336,6 +1554,13 @@ if ($Probe -ne "") {
       $lt = [F17]::LureTimer($b); $fl = [F17]::FindLure($b); $lu = [F17]::BagCursor($b); $lp = [F17]::LurePanel($b)
       "   LURE timer=$lt find=$($fl -join ',') cursor=$lu panel=$($lp -join ',')"
     }
+    if ($Oasis -or $Lure) {
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      $oMini = [F17]::OasisMini($b); $oCasts = [F17]::CastsZero($b); $oPl = [F17]::Plesiomon($b)
+      $oRep = [F17]::FindRepel($b); $oRp = [F17]::RepelPanel($b)
+      $sw.Stop()
+      "   OASIS mini=$($oMini -join ',') casts=$oCasts plesio=$oPl repel=$($oRep -join ',') rpanel=$($oRp -join ',') ms=$($sw.ElapsedMilliseconds)"
+    }
     $b.Dispose()
   }
   exit 0
@@ -1480,6 +1705,9 @@ $lastBattleAt = Get-Date
 $wanderLogAt = -999
 $w0 = 0
 $fishCasts=0; $fishReels=0; $lastCast=(Get-Date).AddSeconds(-30)
+$oasisPhase=0; $oasisLakeSig=0; $oasisNearSig=0; $oasisNearLake=0; $oasisSigSeen=0; $oasisNavAt=(Get-Date); $oasisSteps=0
+$oasisRepelIdle=0; $oasisRepelReadyAt=(Get-Date).AddYears(-1); $oasisRepelUses=0; $oasisRepelFails=0
+$oasisFlees=0; $oasisType=[int]0
 $castWaitUntil=[DateTime]::MinValue; $lastStep=(Get-Date); $reelWaitUntil=[DateTime]::MinValue
 $fieldRuns = 0
 # Farming 3Lure state. $lureReadyAt gates the next bag visit (backoff on a
@@ -1794,7 +2022,17 @@ while ((Get-Date) -lt $deadline) {
   # 3Lure reads the top-centre duration timer from the same field frame, before
   # the capture is disposed. The full-width/height scan is skipped in other modes.
   $lureTimerNow = 0
-  if ($Lure -and -not $Fish) { $lureTimerNow = [F17]::LureTimer($img) }
+  if (($Lure -and -not $Fish) -or ($Oasis -and -not $inBattle)) { $lureTimerNow = [F17]::LureTimer($img) }
+  $castsZeroNow = 0; $plesioNow = 0; $ojNow = $null
+  if ($Oasis) {
+    if ($inBattle) { $plesioNow = [F17]::Plesiomon($img) }
+    elseif ($map -ge 300) {
+      # The label only draws while the minigame bar is up, so the read must
+      # run with the bar active (Casts: 0 is the cue to leave the lake).
+      $castsZeroNow = [F17]::CastsZero($img)
+      if ($castsZeroNow -eq 1 -or $oasisPhase -ne 0) { $ojNow = [F17]::OasisMini($img) }
+    }
+  }
   $img.Dispose()
 
   # A real turn also lights the hint row under the bar (measured 888..1250 at
@@ -2396,6 +2634,138 @@ while ((Get-Date) -lt $deadline) {
         }
       }
     }
+    # --- Oasis: keep Repel (1 h) active and leave when casts run out -------
+    if ($Oasis) {
+      if ($oasisPhase -eq 0 -and $ojNow -ne $null -and $ojNow[0] -eq 1 -and $oasisLakeSig -eq 0) { $oasisLakeSig = [int]$ojNow[7] }
+      $nowO = Get-Date
+      $oRepelOn = ($lureTimerNow -ge 40)
+      if ($oRepelOn) { $oasisRepelIdle = 0 }
+      elseif ($nowO -ge $oasisRepelReadyAt -and ($fbar -eq $null -or $fbar[0] -eq 0)) {
+        $oasisRepelIdle++
+        if ($oasisRepelIdle -ge 2) {
+          $oasisRepelIdle = 0
+          $oasisRepelReadyAt = $nowO.AddSeconds(60)
+          "$ts,oasis_repel_check,$hp,$ds,-,timer=$lureTimerNow field -> open bag" | Add-Content $LogPath
+          [F17]::Key($h, 0x49, 0x17, $false)
+          Start-Sleep -Milliseconds 800
+          $c = Cap $h
+          $okBag = $false; $tBag = 0; $cell = @(-1,-1,0); $curIdx = -1
+          if ($null -ne $c) {
+            $okBag = ([F17]::InvPct($c) -ge 15)
+            $tBag = [F17]::LureTimer($c)
+            if ($okBag) { $cell = [F17]::FindRepel($c); $curIdx = [F17]::BagCursor($c) }
+            $c.Dispose()
+          }
+          if (-not $okBag) {
+            $oasisRepelFails++; $oasisRepelReadyAt = $nowO.AddSeconds(5)
+            "$ts,oasis_repel_fail,$hp,$ds,-,inventory did not open" | Add-Content $LogPath
+          } elseif ($tBag -ge 40) {
+            "$ts,oasis_repel_skip,$hp,$ds,-,timer=$tBag under bag" | Add-Content $LogPath
+            [void](CloseBag)
+          } elseif ($cell[0] -lt 0 -or $curIdx -lt 0) {
+            $oasisRepelFails++; $oasisRepelReadyAt = $nowO.AddSeconds(300)
+            "$ts,oasis_repel_missing,$hp,$ds,-,icon=$($cell -join '/') cursor=$curIdx" | Add-Content $LogPath
+            "$ts OASIS-FAIL Repel tidak ditemukan di tas (best=$($cell[2])) - jeda 5 menit"
+            [void](CloseBag)
+          } else {
+            $tr = [int]$cell[0]; $tc = [int]$cell[1]; $target = $tr * 10 + $tc
+            $pos = MoveBagCursor $h $curIdx $target
+            $verified = $false; $tm = -1; $dm = -1
+            if ($pos -eq $target) {
+              $c2 = Cap $h
+              if ($null -ne $c2) {
+                $pos2 = [F17]::BagCursor($c2); $rp = [F17]::RepelPanel($c2); $t2 = [F17]::LureTimer($c2)
+                $c2.Dispose()
+                $tm = $rp[1]; $dm = $rp[2]
+                $verified = ($pos2 -eq $target -and $rp[0] -eq 1 -and $t2 -lt 40)
+              }
+            }
+            if ($verified) {
+              [F17]::Key($h, 0x5A, 0x2C, $false)
+              $oasisRepelUses++
+              "$ts,oasis_repel_use,$hp,$ds,-,slot=$tr,$tc panel=ok title=$tm desc=$dm" | Add-Content $LogPath
+              "$ts OASIS pakai Repel slot r$tr c$tc - Z sekali"
+              Start-Sleep -Milliseconds 900
+            } else {
+              $oasisRepelFails++; $oasisRepelReadyAt = $nowO.AddSeconds(300)
+              "$ts,oasis_repel_nopanel,$hp,$ds,-,pos=$pos target=$target title=$tm desc=$dm" | Add-Content $LogPath
+              "$ts OASIS-SKIP panel kanan bukan Repel - tidak Z"
+            }
+            $c3 = Cap $h
+            if ($null -ne $c3) {
+              $pos3 = [F17]::BagCursor($c3); $inv3 = [F17]::InvPct($c3); $c3.Dispose()
+              if ($pos3 -ge 0 -and $inv3 -ge 15) { [void](MoveBagCursor $h $pos3 0) }
+            }
+            [void](CloseBag)
+            if ($verified) {
+              Start-Sleep -Milliseconds 600
+              $c4 = Cap $h
+              if ($null -ne $c4) {
+                $tv = [F17]::LureTimer($c4); $c4.Dispose()
+                if ($tv -ge 40) {
+                  "$ts,oasis_repel_ok,$hp,$ds,-,timer=$tv active" | Add-Content $LogPath
+                  "$ts OASIS Repel aktif (timer n=$tv)"
+                } else {
+                  "$ts,oasis_repel_unconfirmed,$hp,$ds,-,timer=$tv after Z" | Add-Content $LogPath
+                  $oasisRepelReadyAt = (Get-Date).AddSeconds(300)
+                }
+              }
+            }
+          }
+          continue
+        }
+      }
+      # Navigation phases: 0 fishing, 1 walk to top map (143445 zoom-out),
+      # 2 walk to oasis map (144524 zoom-in, no water), 3 walk to hook lake.
+      if ($castsZeroNow -eq 1 -and $oasisPhase -eq 0) {
+        $oasisPhase = 1; $oasisSteps = 0; $oasisSigSeen = 0; $oasisNavAt = Get-Date
+        "$ts,oasis_casts0,$hp,$ds,-,casts habis -> jalan ke map atas" | Add-Content $LogPath
+        "$ts OASIS Casts 0 - pindah ke map paling atas"
+      }
+      if ($oasisPhase -ne 0) {
+        if (((Get-Date) - $oasisNavAt).TotalSeconds -gt 180) {
+          "$ts,oasis_nav_timeout,$hp,$ds,-,phase=$oasisPhase steps=$oasisSteps -> resume fishing" | Add-Content $LogPath
+          "$ts OASIS navigasi timeout - kembali mancing di posisi sekarang"
+          $oasisPhase = 0; $oasisLakeSig = 0; $oasisNavAt = Get-Date
+        } else {
+          $osig = if ($ojNow -ne $null -and $ojNow[0] -eq 1) { [int]$ojNow[7] } else { 0 }
+          $olake = if ($ojNow -ne $null -and $ojNow[0] -eq 1) { [int]$ojNow[3] } else { -1 }
+          if ($osig -ne 0 -and $oasisLakeSig -ne 0 -and $osig -eq $oasisLakeSig -and $oasisPhase -eq 3) {
+            "$ts,oasis_nav_lake,$hp,$ds,-,steps=$oasisSteps return to lake" | Add-Content $LogPath
+            "$ts OASIS kembali ke danau oasis - lanjut mancing"
+            $oasisPhase = 0; $oasisSigSeen = 0; $oasisNavAt = Get-Date
+          } elseif ($osig -ne 0) {
+            if ($osig -eq $oasisNearSig -and $olake -eq $oasisNearLake) { $oasisSigSeen++ } else { $oasisNearSig = $osig; $oasisNearLake = $olake; $oasisSigSeen = 1 }
+            if ($oasisPhase -eq 1 -and $oasisSigSeen -ge 3 -and $oasisNearSig -ne $oasisLakeSig -and $oasisNearLake -gt 0) {
+              $oasisPhase = 2; $oasisSigSeen = 0; $oasisSteps = 0
+              "$ts,oasis_nav_top,$hp,$ds,-,sig=$osig lake=$olake reached top map" | Add-Content $LogPath
+              "$ts OASIS sampai map paling atas - balik ke oasis"
+            } elseif ($oasisPhase -eq 2 -and $oasisSigSeen -ge 3 -and $oasisNearLake -eq 0) {
+              $oasisPhase = 3; $oasisSigSeen = 0; $oasisSteps = 0
+              "$ts,oasis_nav_oasis,$hp,$ds,-,sig=$osig lake=$olake reached oasis map" | Add-Content $LogPath
+              "$ts OASIS sampai map oasis - cari danau berkail"
+            }
+          }
+          if ($oasisPhase -ne 0) {
+            $odir = 0
+            if ($ojNow -ne $null -and $ojNow[0] -eq 1) { $odir = [int]$ojNow[5] }
+            if ($odir -eq 0) { $odir = 4 }
+            $ovk = 0x28; $osc = 0x50
+            if ($odir -eq 1) { $ovk = 0x25; $osc = 0x4B }
+            elseif ($odir -eq 2) { $ovk = 0x26; $osc = 0x48 }
+            elseif ($odir -eq 3) { $ovk = 0x27; $osc = 0x4D }
+            [F17]::Key($h, $ovk, $osc, $true)
+            $oasisSteps++
+            if (($oasisSteps % 20) -eq 0) {
+              "$ts,oasis_step,$hp,$ds,-,phase=$oasisPhase step=$oasisSteps dir=$odir" | Add-Content $LogPath
+              "$ts OASIS jalan phase=$oasisPhase langkah=$oasisSteps arah=$odir"
+            }
+            Start-Sleep -Milliseconds 140
+            continue
+          }
+        }
+      }
+    }
     # --- opportunistic fishing -------------------------------------------
     # Reached only when HP is safe (the heal block above returns first). While
     # the timing bar is up, reel; otherwise, if a fish bubble is present, cast.
@@ -2761,8 +3131,10 @@ while ((Get-Date) -lt $deadline) {
   # bot attacked at 2% HP until the digimon died. Re-arm it while HP is still
   # critical, with a 3 s cooldown and a 4-attempt budget so a wedged frame
   # cannot spin on the flee rung.
-  if ($fledThisBattle -and $hp -ge 0 -and $hp -lt $FleeBelow -and
-      $fleeTries -lt 4 -and ((Get-Date) - $fleeAt).TotalSeconds -ge 3) {
+  $plesioFlee = ($Oasis -and $plesioNow -eq 1)
+  if ($fledThisBattle -and (
+        ($hp -ge 0 -and $hp -lt $FleeBelow -and $fleeTries -lt 4) -or
+        ($plesioFlee -and $fleeTries -lt 8)) -and ((Get-Date) - $fleeAt).TotalSeconds -ge 3) {
     $fledThisBattle = $false
   }
   # A second read is required so a one-frame bar glitch cannot spend a turn on
@@ -2772,7 +3144,8 @@ while ((Get-Date) -lt $deadline) {
   # death needed: 14:23:44 read a 16% lead and the next battle at 14:24:28 found
   # it gone (16 -> 97 swap). A critical single read is NOT enough: that same
   # glitch would flee a healthy fight.
-  if ($hp -ge 0 -and $hp -lt $FleeBelow -and $hpLowRuns -ge 2 -and -not $fledThisBattle) {
+  if ((($hp -ge 0 -and $hp -lt $FleeBelow -and $hpLowRuns -ge 2) -or $plesioFlee) -and -not $fledThisBattle) {
+    if ($plesioFlee) { $oasisFlees++ }
     $fledThisBattle = $true
     $fleeAt = Get-Date
     $fleeTries++
@@ -2788,8 +3161,8 @@ while ((Get-Date) -lt $deadline) {
       if ($null -ne $c) { $p = [F17]::Plate($c); $c.Dispose()
         if ($p[1] -gt 0) { [F17]::Key($h, 0x5A, 0x2C, $false); Start-Sleep -Milliseconds 900 } }
     }
-    "$ts,flee,$hp,$ds,-,hp below $FleeBelow try=$fleeTries sel=$fSel/$fN" | Add-Content $LogPath
-    "$ts FLEE hp=$hp% (below $FleeBelow%, try $fleeTries) sel=$fSel/$fN"
+    "$ts,flee,$hp,$ds,-,hp=$hp plesio=$plesioFlee try=$fleeTries sel=$fSel/$fN" | Add-Content $LogPath
+    "$ts FLEE hp=$hp% plesio=$plesioFlee (try $fleeTries) sel=$fSel/$fN"
     continue
   }
   # One low read may be a hit flash (live 08:03:48: hp=12 on a party at 82%);

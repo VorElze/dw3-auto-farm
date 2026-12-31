@@ -1,4 +1,4 @@
-// GUI for dw3-farm.ps1. Compiles to one portable exe with build-gui.cmd.
+﻿// GUI for dw3-farm.ps1. Compiles to one portable exe with build-gui.cmd.
 // Art direction: a Digivice field terminal for Digimon World 3 - navy holo
 // panels, cyan circuitry, a gold action key, segmented HP/DS meters and a live
 // activity console. Everything is drawn by hand so the window reads as one
@@ -315,7 +315,7 @@ namespace Dw3FarmGui
 
   sealed class MainForm : Form
   {
-    const string AppVersion = "2.46";
+    const string AppVersion = "2.47";
 
     // ------------------------------------------------------------------ palette
     static readonly Color Bg0 = Color.FromArgb(5, 9, 18);
@@ -360,6 +360,7 @@ namespace Dw3FarmGui
     bool fish;
     bool lure;
     bool trade;
+    bool oasis;
     int tradeCount = 1;
     DateTime startedAt;
     string logPath;
@@ -373,7 +374,7 @@ namespace Dw3FarmGui
     bool confirmClose, closeAllowed;
     bool updating;
     bool hotAction, pressAction;
-    bool hotFolder, hotClose, hotMin, hotFarm, hotFish, hotLure, hotTrade;
+    bool hotFolder, hotClose, hotMin, hotFarm, hotFish, hotLure, hotTrade, hotOasis;
     int hotChip = -1;
     int hotStep = -1;
     bool draggingStep, hotSlider;
@@ -608,6 +609,7 @@ namespace Dw3FarmGui
       if (keyData == Keys.D2 || keyData == Keys.NumPad2) { if (!running) SetMode(1); return true; }
       if (keyData == Keys.D3 || keyData == Keys.NumPad3) { if (!running) SetMode(2); return true; }
       if (keyData == Keys.D4 || keyData == Keys.NumPad4) { if (!running) SetMode(3); return true; }
+      if (keyData == Keys.D5 || keyData == Keys.NumPad5) { if (!running) SetMode(4); return true; }
       if (keyData == Keys.Left) { if (!running) { SetStep(stepMs - 10); return true; } }
       if (keyData == Keys.Right) { if (!running) { SetStep(stepMs + 10); return true; } }
       return base.ProcessCmdKey(ref msg, keyData);
@@ -642,8 +644,8 @@ namespace Dw3FarmGui
           hit.Y -= 9; hit.Height += 18;
           if (hit.Contains(p)) { draggingStep = true; SetStepFromX(p.X); return; }
         }
-        float segW = RSeg.Width / 4f;
-        for (int mode = 0; mode < 4; mode++)
+        float segW = RSeg.Width / 5f;
+        for (int mode = 0; mode < 5; mode++)
         {
           RectangleF sf = new RectangleF(RSeg.X + mode * segW, RSeg.Y, segW, RSeg.Height);
           if (sf.Contains(p)) { SetMode(mode); return; }
@@ -679,18 +681,19 @@ namespace Dw3FarmGui
       bool f = RFolder.Contains(p);
       bool c = RClose.Contains(p);
       bool m = RMin.Contains(p);
-      float segW = RSeg.Width / 4f;
-      bool sf = false, sfi = false, sfl = false, sft = false;
+      float segW = RSeg.Width / 5f;
+      bool sf = false, sfi = false, sfl = false, sft = false, sfo = false;
       if (!running)
       {
-        for (int mode = 0; mode < 4; mode++)
+        for (int mode = 0; mode < 5; mode++)
         {
           if (new RectangleF(RSeg.X + mode * segW, RSeg.Y, segW, RSeg.Height).Contains(p))
           {
             if (mode == 0) sf = true;
             else if (mode == 1) sfi = true;
             else if (mode == 2) sfl = true;
-            else sft = true;
+            else if (mode == 3) sft = true;
+            else sfo = true;
           }
         }
       }
@@ -699,11 +702,11 @@ namespace Dw3FarmGui
       int chip = !running && trade ? ChipAt(p) : -1;
 
       if (a != hotAction || f != hotFolder || c != hotClose || m != hotMin || sf != hotFarm ||
-          sfi != hotFish || sfl != hotLure || sft != hotTrade || sl != hotSlider || st != hotStep || chip != hotChip)
+          sfi != hotFish || sfl != hotLure || sft != hotTrade || sfo != hotOasis || sl != hotSlider || st != hotStep || chip != hotChip)
       {
         hotAction = a; hotFolder = f; hotClose = c; hotMin = m;
-        hotFarm = sf; hotFish = sfi; hotLure = sfl; hotTrade = sft; hotSlider = sl; hotStep = st; hotChip = chip;
-        Cursor = (a || f || c || m || sf || sfi || sfl || sft || sl || st >= 0 || chip >= 0) ? Cursors.Hand : Cursors.Default;
+        hotFarm = sf; hotFish = sfi; hotLure = sfl; hotTrade = sft; hotOasis = sfo; hotSlider = sl; hotStep = st; hotChip = chip;
+        Cursor = (a || f || c || m || sf || sfi || sfl || sft || sfo || sl || st >= 0 || chip >= 0) ? Cursors.Hand : Cursors.Default;
         Invalidate();
       }
     }
@@ -898,7 +901,7 @@ namespace Dw3FarmGui
       // Logs live in their own folder so the bot folder stays readable.
       string logDir = Path.Combine(dir, "logs");
       try { Directory.CreateDirectory(logDir); } catch { logDir = dir; }
-      logPath = Path.Combine(logDir, (trade ? "trade-" : (fish ? "fish-" : (lure ? "lure-" : "farm-"))) + DateTime.Now.ToString("HHmmss") + ".log");
+      logPath = Path.Combine(logDir, (trade ? "trade-" : (oasis ? "oasis-" : (fish ? "fish-" : (lure ? "lure-" : "farm-")))) + DateTime.Now.ToString("HHmmss") + ".log");
 
       StringBuilder a = new StringBuilder();
       a.Append("-NoProfile -ExecutionPolicy Bypass -File \"").Append(script).Append("\"");
@@ -908,7 +911,8 @@ namespace Dw3FarmGui
       a.Append(" -LogPath \"").Append(logPath).Append("\"");
       if (!trade)
       {
-        if (fish) a.Append(" -Fish");
+        if (oasis) a.Append(" -Oasis");
+        else if (fish) a.Append(" -Fish");
         else if (lure) a.Append(" -Lure");
       }
 
@@ -951,7 +955,7 @@ namespace Dw3FarmGui
       conText.Clear(); conColor.Clear(); conTime.Clear();
       Say("menghubungkan ke " + Path.GetFileName(script) + " ...", Cyan);
       if (trade) Say("MODE TRADE  arah kanan x" + tradeCount + "  - buka pasar tab Jual dulu", Gold);
-      else Say((fish ? "MODE MANCING" : (lure ? "MODE FARMING 3LURE" : "MODE FARM")) + "  tap=" + stepMs + "ms  durasi=" +
+      else Say((oasis ? "MODE OASIS  Mobius Desert" : (fish ? "MODE MANCING" : (lure ? "MODE FARMING 3LURE" : "MODE FARM"))) + "  tap=" + stepMs + "ms  durasi=" +
           (secs == 0 ? "TANPA BATAS" : minutes + " menit"), Gold);
       if (!gameUp) Say("jendela DW3 Online belum terlihat, bot akan menunggu", Red);
       Invalidate();
@@ -1157,12 +1161,14 @@ namespace Dw3FarmGui
           if (k == "Fish") fish = v != 0;
           if (k == "Lure") lure = v != 0;
           if (k == "Trade") trade = v != 0;
+          if (k == "Oasis") oasis = v != 0;
           if (k == "TradeCount")
           {
             foreach (int tc in TradeCounts) if (v == tc) tradeCount = v;
           }
         }
-        if (fish) { lure = false; trade = false; }
+        if (oasis) { fish = false; lure = false; trade = false; }
+        else if (fish) { lure = false; trade = false; }
         else if (lure) { fish = false; trade = false; }
         else if (trade) { fish = false; lure = false; }
       }
@@ -1174,17 +1180,18 @@ namespace Dw3FarmGui
       try
       {
         string ini = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "dw3-gui.ini");
-        File.WriteAllText(ini, "StepMs=" + stepMs + "\r\nMinutes=" + minutes + "\r\nFish=" + (fish ? 1 : 0) + "\r\nLure=" + (lure ? 1 : 0) + "\r\nTrade=" + (trade ? 1 : 0) + "\r\nTradeCount=" + tradeCount + "\r\n");
+        File.WriteAllText(ini, "StepMs=" + stepMs + "\r\nMinutes=" + minutes + "\r\nFish=" + (fish ? 1 : 0) + "\r\nLure=" + (lure ? 1 : 0) + "\r\nTrade=" + (trade ? 1 : 0) + "\r\nOasis=" + (oasis ? 1 : 0) + "\r\nTradeCount=" + tradeCount + "\r\n");
       }
       catch { }
     }
 
-    // mode: 0 = FARM, 1 = MANCING, 2 = FARMING 3LURE, 3 = TRADE
+    // mode: 0 = FARM, 1 = MANCING, 2 = FARMING 3LURE, 3 = TRADE, 4 = OASIS
     void SetMode(int mode)
     {
       fish = mode == 1;
       lure = mode == 2;
       trade = mode == 3;
+      oasis = mode == 4;
       SaveSettings();
       Invalidate();
     }
@@ -1516,7 +1523,7 @@ namespace Dw3FarmGui
       // led
       PointF led = new PointF(RStatus.X + 26, RStatus.Y + 45);
       float glow = running ? 0.62f + 0.38f * (float)Math.Sin(pulse * Math.PI * 2) : 0.22f;
-      Color lc = running ? ((fish || lure || trade) ? Gold : Cyan) : Color.FromArgb(90, 120, 155, 185);
+      Color lc = running ? ((fish || lure || trade || oasis) ? Gold : Cyan) : Color.FromArgb(90, 120, 155, 185);
       for (int i = 1; i <= 3; i++)
         using (SolidBrush b = new SolidBrush(Color.FromArgb(Al(16 * glow), lc)))
           g.FillEllipse(b, led.X - 6 - i * 3.2f, led.Y - 6 - i * 3.2f, (6 + i * 3.2f) * 2, (6 + i * 3.2f) * 2);
@@ -1525,7 +1532,7 @@ namespace Dw3FarmGui
       using (SolidBrush b = new SolidBrush(Color.FromArgb(220, 240, 252, 255)))
         g.FillEllipse(b, led.X - 1.8f, led.Y - 1.8f, 3.6f, 3.6f);
 
-      string state = running ? (trade ? "TRADE +" + tradeCount : (fish ? "MANCING" : (lure ? "FARMING 3LURE" : "FARMING"))) : "STANDBY";
+      string state = running ? (trade ? "TRADE +" + tradeCount : (oasis ? "OASIS" : (fish ? "MANCING" : (lure ? "FARMING 3LURE" : "FARMING")))) : "STANDBY";
       TxtT(g, state, fBig, running ? Ink : Muted, RStatus.X + 44, RStatus.Y + 28, 1.8f);
 
       if (running)
@@ -1588,16 +1595,16 @@ namespace Dw3FarmGui
     {
       Card(g, RConfig, "KONFIGURASI");
 
-      float segW = RSeg.Width / 4f;
+      float segW = RSeg.Width / 5f;
       using (GraphicsPath p = Round(RSeg, 8))
       {
         using (SolidBrush b = new SolidBrush(Color.FromArgb(130, 6, 14, 25))) g.FillPath(b, p);
         using (Pen pen = new Pen(Color.FromArgb(55, 45, 95, 135), 1f)) g.DrawPath(pen, p);
       }
-      for (int i = 0; i < 4; i++)
+      for (int i = 0; i < 5; i++)
       {
-        bool on = (i == 0) ? (!fish && !lure && !trade) : (i == 1 ? fish : (i == 2 ? lure : trade));
-        bool hov = (i == 0) ? hotFarm : (i == 1 ? hotFish : (i == 2 ? hotLure : hotTrade));
+        bool on = (i == 0) ? (!fish && !lure && !trade && !oasis) : (i == 1 ? fish : (i == 2 ? lure : (i == 3 ? trade : oasis)));
+        bool hov = (i == 0) ? hotFarm : (i == 1 ? hotFish : (i == 2 ? hotLure : (i == 3 ? hotTrade : hotOasis)));
         RectangleF cell = new RectangleF(RSeg.X + i * segW, RSeg.Y, segW, RSeg.Height);
         RectangleF inner = cell;
         inner.Inflate(-3, -3);
@@ -1607,7 +1614,7 @@ namespace Dw3FarmGui
           StrokeRound(g, inner, 6, Color.FromArgb(150, Cyan), 1f);
         }
         else if (hov) FillRound(g, inner, 6, Color.FromArgb(16, 160, 220, 255));
-        string s = i == 0 ? "FARM" : (i == 1 ? "MANCING" : (i == 2 ? "3LURE" : "TRADE"));
+        string s = i == 0 ? "FARM" : (i == 1 ? "MANCING" : (i == 2 ? "3LURE" : (i == 3 ? "TRADE" : "OASIS")));
         Color tc = on ? Cyan : (hov ? Ink : Muted);
         TxtT(g, s, fBodyB, tc, cell.X + (cell.Width - TrackWidth(g, s, fBodyB, 1.6f)) / 2f, cell.Y + 8.5f, 1.6f);
       }
@@ -1727,7 +1734,7 @@ namespace Dw3FarmGui
       using (Pen pen = new Pen(Color.FromArgb(running ? 40 : 130, 255, 255, 255), 1f))
         g.DrawLine(pen, r.X + 20, r.Y + 2.2f, r.Right - 20, r.Y + 2.2f);
 
-      string label = running ? "HENTIKAN BOT" : (trade ? "TAMBAH ITEM +" + tradeCount : (fish ? "MULAI MANCING" : (lure ? "MULAI 3LURE" : "MULAI FARM")));
+      string label = running ? "HENTIKAN BOT" : (trade ? "TAMBAH ITEM +" + tradeCount : (oasis ? "MULAI OASIS" : (fish ? "MULAI MANCING" : (lure ? "MULAI 3LURE" : "MULAI FARM"))));
       float tw = TrackWidth(g, label, fBtn, 2.4f);
       float iconW = 12f, gap = 13f;
       float x0 = r.X + (r.Width - (tw + iconW + gap)) / 2f;
@@ -1757,7 +1764,7 @@ namespace Dw3FarmGui
         : running ? (trade ? "F9 / ENTER hentikan    \u00B7    bot menekan panah kanan di pasar"
                           : "F9 / ENTER hentikan bot    \u00B7    ESC keluar")
         : trade ? "ENTER / OK = tambah item    \u00B7    panah kanan x" + tradeCount + "    \u00B7    ESC"
-        : "F9 / ENTER mulai / stop    \u00B7    1 / 2 / 3 / 4 mode    \u00B7    ESC keluar";
+        : "F9 / ENTER mulai / stop    \u00B7    1 / 2 / 3 / 4 / 5 mode    \u00B7    ESC keluar";
       TxtC(g, hint, fBody, notice.Length > 0 ? Red : MutedDim,
             new RectangleF(22, 441, 392, 14), 0);
     }
@@ -1868,7 +1875,7 @@ namespace Dw3FarmGui
 
       TxtT(g, "DW3 AUTO FARM", fTag, Color.FromArgb(150, Muted), 22, 478, 1.2f);
       float fw = TrackWidth(g, "DW3 AUTO FARM", fTag, 1.2f);
-      TxtT(g, "GUI v2.46", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
+      TxtT(g, "GUI v2.47", fTag, Color.FromArgb(140, Gold), 22 + fw + 18, 478, 1.2f);
 
       if (lastEvent.Length > 0)
       {

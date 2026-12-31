@@ -30,7 +30,10 @@ CARA PAKAI
       Klik dua kali dw3-farm-gui.exe - tidak perlu jendela hitam/.cmd.
       Tampilannya seperti terminal Digivice DW3: panel navy, aksen cyan,
       tombol emas, meter HP/DS bersegmen, log aktivitas hidup.
-        FARM / MANCING / 3LURE     : pilih mode sebelum start
+        FARM / MANCING / 3LURE / OASIS : pilih mode sebelum start
+        OASIS                      : mancing khusus Mobius Desert - Repel
+                                     otomatis, pindah map saat Casts: 0,
+                                     Kabur bila bertemu Plesiomon
         TRADE                      : jumlah jual +1/+5/+10/+50/+100/+1000;
                                      pilih lalu Enter/OK, bot mengirim panah
                                      kanan N kali di pasar tab Jual (sama
@@ -52,6 +55,12 @@ CARA PAKAI
       Ikon taskbar memakai lambang DW3 sendiri (hexagon + diamond cyan).
       v2.5: HENTIKAN BOT ikut mengirim key-up untuk semua tombol bot,
       jadi karakter tidak lagi jalan sendiri setelah bot dimatikan.
+      v2.47: mode Oasis. Mancing khusus danau Mobius Desert; saat bar
+      minigame menunjukkan Casts: 0, bot memakai panah untuk pindah ke
+      map paling atas lalu kembali ke map oasis dan danau berikon kail.
+      Item Repel (1 h) dicari di tas (ikon + panel judul/keterangan) dan
+      dipakai otomatis saat timer habis. Bila musuh Plesiomon terbaca,
+      bot langsung memilih Kabur. Log di logs\oasis-*.log.
       v2.46: prioritas target battle. Saat ada lebih dari satu musuh, bot
       membaca hint di atas tombol Attack/skill (merah Disadvantage / hijau
       Advantage). Selama merah, bot memutar target dengan tombol Down
